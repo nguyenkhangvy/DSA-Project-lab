@@ -225,7 +225,7 @@ final class Desktop extends JFrame {
                     Style.action("Return to queue",() -> selected(v -> { c.reception.rejoin(v,c.time()); return ""; }))));
             case 4 -> bar.add(row(secondary("View history",() -> {
                 int pid = table.selectedId();
-                if (pid > 0) { showPage(7); search.setText("P"+pid+" "); }
+                if (pid > 0) { showPage(7); search.setText("P"+pid); }
                 else choose();
             }),Style.action("Register returning patient",() -> {
                 if (table.selectedId() > 0) register(table.selectedId()); else choose();
@@ -286,14 +286,16 @@ final class Desktop extends JFrame {
             hint.setText("Shared patient directory    •    Search by ID, name, phone or CCCD");
         } else if (tab == 7) {
             table.begin("Time","Site","Visit","Patient","Event");
+            String patientKey = q.strip().matches("p[0-9]+") ? q.strip() : null;
             for (int i = r.eventCount()-1; i >= 0; i--) {
                 var e = r.event(i);
                 String patient = "";
                 if (e.visitId() > 0) {
                     int p = r.visit(e.visitId()).patientId;
+                    if (patientKey != null && !patientKey.equals("p"+p)) continue;
                     patient = "P"+p+"  "+r.patient(p).name();
-                } else if (e.hospital()!=hospital) continue;
-                if (!(patient+" V"+e.visitId()+" "+e.detail()).toLowerCase().contains(q)) continue;
+                } else if (patientKey != null || e.hospital()!=hospital) continue;
+                if (patientKey == null && !(patient+" V"+e.visitId()+" "+e.detail()).toLowerCase().contains(q)) continue;
                 table.append(i+1,e.at().format(STAMP),"H0"+e.hospital(),e.visitId()==0?"—":"V"+e.visitId(),patient,e.detail());
             }
             table.finish(163,54,59,146,364);

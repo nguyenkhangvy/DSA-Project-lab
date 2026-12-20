@@ -151,6 +151,11 @@ public final class NetworkService {
 
     /** Replaces the state only after the complete section has been read and validated. */
     public void readFrom(DataInput in) throws IOException {
+        prepareRestore(in).run();
+    }
+
+    /** Defer the swap until the other checkpoint sections are also validated. */
+    public Runnable prepareRestore(DataInput in) throws IOException {
         int format = in.readInt();
         if (format != FORMAT) throw new IOException("Unsupported network format " + format);
         Doctor[] loaded = createDoctors();
@@ -172,7 +177,7 @@ public final class NetworkService {
         } catch (DateTimeException e) {
             throw new IOException("Invalid date in network data", e);
         }
-        doctors = loaded;
+        return () -> doctors = loaded;
     }
 
     private static void writeTime(DataOutput out, Object time) throws IOException {

@@ -72,6 +72,9 @@ public final class Reception {
         return rooms[h][d];
     }
     private WaitingRoom room(Visit v) { return room(v.hospital, v.department); }
+    private void requireLive(Visit v) {
+        require(v != null && visit(v.id) == v, "Visit changed. Please select it again.");
+    }
     private static void require(boolean ok, String message) {
         if (!ok) throw new IllegalArgumentException(message);
     }
@@ -117,6 +120,7 @@ public final class Reception {
     }
 
     public void change(Visit v, int priority, LocalDateTime now) {
+        requireLive(v);
         room(v).changeLevel(v.id, priority, now, ++sequence);
         if (v.priority != priority) {
             note(v, now, "Priority " + v.priority + " → " + priority);
@@ -124,6 +128,7 @@ public final class Reception {
         }
     }
     public void call(Visit v, int doctor, LocalDateTime now) {
+        requireLive(v);
         require(doctor > 0 && v.stage == Stage.WAITING && room(v).next().id() == v.id,
                 "Only the next waiting patient can be called with a doctor.");
         room(v).remove(v.id);
@@ -132,6 +137,7 @@ public final class Reception {
         note(v, now, "Exam started with doctor #" + doctor);
     }
     public void absent(Visit v, LocalDateTime now) {
+        requireLive(v);
         require(v.stage == Stage.EXAM || v.stage == Stage.WAITING, "Patient is not waiting or called.");
         room(v).remove(v.id);
         v.doctor = 0;
@@ -139,12 +145,14 @@ public final class Reception {
         note(v, now, "No-show");
     }
     public void rejoin(Visit v, LocalDateTime now) {
+        requireLive(v);
         require(v.stage == Stage.ABSENT, "Only an absent patient can rejoin.");
         room(v).enter(v.id, v.priority, now, ++sequence);
         v.stage = Stage.WAITING;
         note(v, now, "Returned to queue");
     }
     public void cancel(Visit v, LocalDateTime now) {
+        requireLive(v);
         require(v.stage == Stage.WAITING || v.stage == Stage.ABSENT, "Cannot cancel this visit.");
         room(v).remove(v.id);
         v.stage = Stage.CANCELLED;
@@ -152,6 +160,7 @@ public final class Reception {
         note(v, now, "Cancelled");
     }
     public void move(Visit v, int hospital, int department, LocalDateTime now) {
+        requireLive(v);
         require(v.hospital != hospital || v.department != department, "Choose another destination.");
         WaitingRoom target = room(hospital, department);
         boolean referral = v.stage == Stage.EXAM;
@@ -171,6 +180,7 @@ public final class Reception {
     }
 
     public void finish(Visit v, int disease, String description, boolean needsBed, LocalDateTime now) {
+        requireLive(v);
         require(v.stage == Stage.EXAM && disease > 0 && (disease - 1) / 5 + 1 == v.department,
                 "Choose one diagnosis from the current department.");
         v.stage = Stage.CARE;
@@ -181,18 +191,21 @@ public final class Reception {
         note(v, now, "Exam completed   " + description);
     }
     public void moveForBed(Visit v, int hospital, LocalDateTime now) {
+        requireLive(v);
         require(v.needsBed && hospital != v.hospital, "Invalid admission transfer.");
         room(hospital, v.department);
         note(v, now, "Bed transfer to H0" + hospital);
         v.hospital = hospital;
     }
     public void dispensed(Visit v, LocalDateTime now) {
+        requireLive(v);
         require(v.medicinePending, "Prescription already dispensed.");
         v.medicinePending = false;
         note(v, now, "Prescription dispensed");
         closeIfDone(v);
     }
     public void discharged(Visit v, LocalDateTime now) {
+        requireLive(v);
         require(v.needsBed, "No admission to discharge.");
         v.needsBed = false;
         note(v, now, "Discharged");
@@ -233,30 +246,52 @@ public final class Reception {
             out.writeInt(e.visitId); out.writeUTF(e.detail);
         }
     }
+    private static int readCount(DataInput in) throws IOException {
+        int n = in.readInt();
+        if (n < 0) throw new IOException("Invalid reception record count");
+        return n;
+    }
     public static Reception readFrom(DataInput in) throws IOException {
         Reception r = new Reception();
         r.sequence = in.readLong();
-        int count = in.readInt();
+        if (r.sequence < 0) throw new IOException("Invalid queue sequence");
+        int count = readCount(in);
         for (int i = 1; i <= count; i++) {
-            r.addPatient(new Patient(i, in.readUTF(), in.readUTF(), LocalDate.parse(in.readUTF()),
-                    in.readUTF(), in.readUTF(), in.readUTF()));
+            var p = new Patient(i, in.readUTF(), in.readUTF(), LocalDate.parse(in.readUTF()),
+                    in.readUTF(), in.readUTF(), in.readUTF());
+            if (!p.cccd.isEmpty() && (!p.cccd.matches("[0-9]{12}") || r.citizens.get(Long.parseLong(p.cccd))!=null))
+                throw new IOException("Invalid or duplicate patient identifier");
+            r.addPatient(p);
         }
-        count = in.readInt();
+        count = readCount(in);
         for (int i = 1; i <= count; i++) {
             Visit v = new Visit(i, in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readUTF(),
                     LocalDateTime.parse(in.readUTF()));
             v.stage = Stage.valueOf(in.readUTF()); v.doctor = in.readInt(); v.disease = in.readInt();
             v.medicinePending = in.readBoolean(); v.needsBed = in.readBoolean();
+            if (v.patientId < 1 || v.patientId > r.patientCount() || v.hospital < 1 || v.hospital > 5
+                    || v.department < 1 || v.department > 5 || v.priority < 1 || v.priority > 5
+                    || (v.stage == Stage.EXAM ? v.doctor <= 0 : v.doctor != 0)
+                    || (v.stage == Stage.CARE) != (v.medicinePending || v.needsBed))
+                throw new IOException("Invalid visit record");
             r.visits.add(v);
-            if (v.stage != Stage.CANCELLED && v.stage != Stage.CLOSED) r.active.put(v.patientId, v);
+            if (v.stage != Stage.CANCELLED && v.stage != Stage.CLOSED) {
+                if (r.active.get(v.patientId)!=null) throw new IOException("Duplicate active visit");
+                r.active.put(v.patientId, v);
+            }
             if (v.stage == Stage.WAITING) {
                 r.room(v).add(new Ticket(i, v.priority, LocalDateTime.parse(in.readUTF()),
                         LocalDateTime.parse(in.readUTF()), in.readLong()));
             }
         }
-        count = in.readInt();
-        for (int i = 0; i < count; i++) r.log(LocalDateTime.parse(in.readUTF()),
-                in.readInt(), in.readInt(), in.readUTF());
+        count = readCount(in);
+        for (int i = 0; i < count; i++) {
+            var at = LocalDateTime.parse(in.readUTF());
+            int hospital = in.readInt(), visit = in.readInt();
+            if (hospital < 1 || hospital > 5 || visit < 0 || visit > r.visitCount())
+                throw new IOException("Invalid activity record");
+            r.log(at,hospital,visit,in.readUTF());
+        }
         return r;
     }
 }

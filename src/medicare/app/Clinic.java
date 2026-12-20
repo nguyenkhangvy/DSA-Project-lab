@@ -17,7 +17,7 @@ public final class Clinic {
     public static final String[] LEVELS = {"Critical", "Emergency", "Urgent", "Less Urgent", "Normal"};
     public final NetworkService network = new NetworkService();
     public final ResourceService resources = new ResourceService();
-    public final ClinicClock clock = new ClinicClock();
+    public ClinicClock clock = new ClinicClock();
     public Reception reception = new Reception();
     private LocalDateTime now = clock.now();
     public LocalDateTime time() { return now; }
@@ -69,6 +69,15 @@ public final class Clinic {
         return v;
     }
 
+    // Rollback reconstructs Reception. A retained UI selection must refer to the live visit.
+    private Visit current(Visit selected) {
+        Visit live = owned(selected.hospital(),selected.id);
+        require(live.patientId == selected.patientId && live.arrival.equals(selected.arrival)
+                && live.department() == selected.department() && live.stage() == selected.stage()
+                && live.doctor() == selected.doctor(), "Visit changed. Please select it again.");
+        return live;
+    }
+
     public String call(int h, int d, boolean borrow) {
         var head = reception.room(h,d).next();
         require(head != null,"No patients waiting in this department.");
@@ -96,10 +105,13 @@ public final class Clinic {
             reception.log(now,doctor.homeHospital(),v.id,"Doctor #" + v.doctor() + " returned");
     }
     public void absent(Visit v) {
+        v = current(v);
         if (v.stage() == Stage.EXAM) release(v,false);
         reception.absent(v,now);
     }
     public void moveDepartment(Visit v, int d) {
+        v = current(v);
+        require(d >= 1 && d <= DEPARTMENTS.length,"Unknown department.");
         require(d != v.department(),"Choose a different department.");
         if (v.stage() == Stage.EXAM) release(v,true);
         reception.move(v,v.hospital(),d,now);
@@ -113,6 +125,7 @@ public final class Clinic {
         return text + " (" + r.km() + " km)";
     }
     public String transfer(Visit v) {
+        v = current(v);
         int source = v.hospital();
         boolean bed = v.needsBed() && resources.bedOf(source,v.id) == 0;
         require(bed || v.stage() == Stage.WAITING,"Select a visit waiting for a doctor or a bed.");
@@ -147,8 +160,11 @@ public final class Clinic {
         return text;
     }
     public String finish(Visit v, int index) {
+        v = current(v);
         require(v.stage() == Stage.EXAM,"Select an active exam.");
-        var diagnosis = resources.diseases(v.department())[index];
+        var choices = resources.diseases(v.department());
+        require(index >= 0 && index < choices.length,"Unknown diagnosis.");
+        var diagnosis = choices[index];
         release(v,true);
         reception.finish(v,diagnosis.id(),prescription(diagnosis),diagnosis.stayDays()>0,now);
         String result = diagnosis.stayDays() == 0 ? "Outpatient" : admit(v,diagnosis.stayDays());
@@ -162,6 +178,7 @@ public final class Clinic {
 
     /** Plan every deficit first so one missing donor cannot cause a partial transfer. */
     public String retry(Visit v) {
+        v = current(v);
         require(v.pending(),"No pending prescription.");
         int h = v.hospital();
         var day = now.toLocalDate();
@@ -202,11 +219,20 @@ public final class Clinic {
     public void restore(byte[] data) throws IOException {
         try (var in = new DataInputStream(new ByteArrayInputStream(data))) {
             if (in.readInt() != 1) throw new IOException("Unsupported checkpoint format");
-            now = LocalDateTime.parse(in.readUTF());
-            clock.readFrom(in);
-            reception = Reception.readFrom(in);
-            network.readFrom(in); resources.readFrom(in);
+            var restoredTime = LocalDateTime.parse(in.readUTF());
+            var restoredClock = new ClinicClock();
+            restoredClock.readFrom(in);
+            var restoredReception = Reception.readFrom(in);
+            Runnable installNetwork = network.prepareRestore(in);
+            Runnable installResources = resources.prepareRestore(in);
             if (in.available() != 0) throw new IOException("Incomplete checkpoint read");
+            now = restoredTime;
+            clock = restoredClock;
+            reception = restoredReception;
+            installNetwork.run();
+            installResources.run();
+        } catch (java.time.DateTimeException | IllegalArgumentException | IndexOutOfBoundsException ex) {
+            throw new IOException("Invalid checkpoint data",ex);
         }
     }
 }

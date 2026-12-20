@@ -37,14 +37,19 @@ public final class DemoCheck {
         return null;
     }
     private static void select(Desktop frame,int id) {
+        selectRow(frame,"V"+id);
+    }
+    private static void selectRow(Desktop frame,String key) {
         var table=find(frame,VisitTable.class,0);
-        for (int i=0;i<table.getRowCount();i++) if (table.getValueAt(i,0).equals("V"+id)) {
+        for (int i=0;i<table.getRowCount();i++) if (table.getValueAt(i,0).equals(key)) {
             table.setRowSelectionInterval(i,i);
             return;
         }
-        throw new AssertionError("Missing V"+id);
+        throw new AssertionError("Missing "+key);
     }
     private static int diagnosis,shiftDays;
+    private static String birth="2000-06-02", quantity="7";
+    private static boolean cancelForm;
     private static Throwable modalFailure;
     private static void respond(javax.swing.JDialog d, Clinic c) {
         var pane=find(d,javax.swing.JOptionPane.class,0);
@@ -52,9 +57,12 @@ public final class DemoCheck {
         String name=d.getTitle();
         if (name.equals("New patient")) {
             find(d,javax.swing.JTextField.class,0).setText("Demo check");
-            find(d,javax.swing.JTextField.class,1).setText("2000-06-02");
+            find(d,javax.swing.JTextField.class,1).setText(birth);
+            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
+        } else if (name.startsWith("Returning patient")) {
+            find(d,javax.swing.JTextField.class,0).setText("Follow up P1 note");
         } else if (name.equals("Import medicine")) {
-            find(d,javax.swing.JTextField.class,0).setText("7");
+            find(d,javax.swing.JTextField.class,0).setText(quantity);
         } else if (name.startsWith("Complete exam")) {
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(diagnosis);
         } else if (name.endsWith("refer") || name.equals("Correct department")) {
@@ -81,7 +89,12 @@ public final class DemoCheck {
         dismiss.start();
         try {
             click(frame,"Patient queue");
+            var search=find(frame,javax.swing.JTextField.class,0);
+            search.setText("P1");
+            assert find(frame,VisitTable.class,0).getRowCount()==1;
             click(frame,"Call next");
+            assert c.owned(1,3).stage()==Stage.EXAM : "Filter changed call order";
+            search.setText("");
             click(frame,"Call next");
             assert c.network.idleDoctors(1,1,c.time())==0;
             click(frame,"Call next");
@@ -120,7 +133,30 @@ public final class DemoCheck {
             shiftDays=3;
             click(frame,String.valueOf(c.time().getYear()));
             assert c.clock.paused() && c.resources.freeBeds(1)==30;
+            quantity="0";
+            click(frame,"+  Import");
+            assert c.resources.stock(1,1,c.time().toLocalDate())==7;
+            click(frame,"Patient queue");
+            cancelForm=true;
+            click(frame,"+  Register");
+            cancelForm=false;
+            birth="2001-02-29";
+            click(frame,"+  Register");
+            assert c.reception.patientCount()==6 && c.reception.visitCount()==6;
+            click(frame,"Patient records");
+            selectRow(frame,"P4"); click(frame,"Register returning patient");
+            assert c.owned(1,7).patientId==4;
+            selectRow(frame,"P4"); click(frame,"Register returning patient");
+            assert c.reception.patientCount()==6 && c.reception.visitCount()==7;
+            selectRow(frame,"P1"); click(frame,"View history");
+            var history=find(frame,VisitTable.class,0);
+            assert history.getRowCount()>0;
+            for (int i=0;i<history.getRowCount();i++)
+                assert history.getValueAt(i,3).toString().startsWith("P1 ") : "Unrelated entry in P1 history";
+            search.setText("follow up");
+            assert history.getRowCount()==1 && history.getValueAt(0,3).toString().startsWith("P4 ");
             assert modalFailure==null : modalFailure;
+            System.out.println("PASS Swing filters, rejected input, cancelled form, returning patient, duplicate visit and patient history");
             System.out.println("PASS Swing registration, priority, calls, borrowing, exam, medicine aid, no-show, referral, move, cancellation, transfer, import, clock and discharge");
         } finally { dismiss.stop(); }
     }

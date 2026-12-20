@@ -12,6 +12,16 @@ public class ReceptionTest {
         var r = new Reception();
         var t = LocalDateTime.of(2026, 12, 20, 9, 0);
         var birth = t.toLocalDate().minusYears(18);
+        for (int field=0; field<3; field++) {
+            var invalid = new ByteArrayOutputStream();
+            var out = new DataOutputStream(invalid);
+            out.writeLong(0);
+            for (int i=0;i<3;i++) out.writeInt(i==field ? -1 : 0);
+            try {
+                Reception.readFrom(new DataInputStream(new ByteArrayInputStream(invalid.toByteArray())));
+                throw new AssertionError("Negative checkpoint count accepted: " + field);
+            } catch (IOException expected) { }
+        }
         int p = r.create("Nguyễn An", "000000000012", birth, "F", "", "", t.toLocalDate());
         rejected(() -> r.create("B", "000000000012", birth, "F", "", "", t.toLocalDate()));
         var v = r.register(p, 1, 1, 3, "Example", t);

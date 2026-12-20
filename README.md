@@ -33,6 +33,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Bench.ps1
 ~~~
 
 - Test.bat runs all main-based assertions, including cross-module cases. core, network and resources can also run independently.
+- See [workflow checks and reproduced bugs](docs/benchmarks/Workflow-QA.md) for the diagnosis matrix, mixed sequences, transfer and recovery tests.
 - Verify checks login, recovery and stale-write protection against medicare_check on the private server. The app uses medicare_demo. Preview renders all eight pages using synthetic in-memory data to build/page0.png through build/page7.png.
 - Benchmark outputs and caveats are in [docs/benchmarks](docs/benchmarks/README.md). The tests and benchmarks are separate from the GUI.
 

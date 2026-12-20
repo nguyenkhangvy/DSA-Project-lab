@@ -100,7 +100,7 @@ public final class ResourceService {
 
     private static final class Shelf {
         final MinHeap<Lot> lots = new MinHeap<>();
-        int discarded;
+        long discarded;
     }
 
     private static final class WaitEntry implements Comparable<WaitEntry> {
@@ -336,7 +336,7 @@ public final class ResourceService {
     }
 
     /** Units already discarded because they expired. */
-    public int discarded(int hospital, int medicineId) {
+    public long discarded(int hospital, int medicineId) {
         return shelf(hospital, medicineId).discarded;
     }
 
@@ -513,7 +513,9 @@ public final class ResourceService {
         out.writeInt(FORMAT);
         for (int i = 0; i < shelves.length; i++) {
             Shelf s = shelves[i];
-            out.writeInt(s.discarded);
+            // Old saves used a nonnegative int. Only large lifetime counts need the extension.
+            if (s.discarded <= Integer.MAX_VALUE) out.writeInt((int)s.discarded);
+            else { out.writeInt(-1); out.writeLong(s.discarded); }
             out.writeInt(s.lots.size());
             for (int j = 0; j < s.lots.size(); j++) {
                 Lot lot = s.lots.get(j);
@@ -563,8 +565,16 @@ public final class ResourceService {
 
     /** Reads into a fresh instance first; on failure the current state is unchanged. */
     public void readFrom(DataInput in) throws IOException {
+        prepareRestore(in).run();
+    }
+
+    public Runnable prepareRestore(DataInput in) throws IOException {
         ResourceService loaded = new ResourceService();
         loaded.load(in);
+        return () -> install(loaded);
+    }
+
+    private void install(ResourceService loaded) {
         shelves = loaded.shelves;
         wards = loaded.wards;
         events = loaded.events;
@@ -605,11 +615,16 @@ public final class ResourceService {
         if (in.readInt() != FORMAT) throw new IOException("Unknown resources checkpoint format");
         for (int i = 0; i < shelves.length; i++) {
             Shelf s = shelves[i];
-            s.discarded = range(in.readInt(), 0, Integer.MAX_VALUE);
+            int counter = in.readInt();
+            s.discarded = counter == -1 ? in.readLong() : counter;
+            if (s.discarded < 0 || (counter == -1 && s.discarded <= Integer.MAX_VALUE))
+                throw new IOException("Invalid discarded quantity");
             int lots = count(in, 1_000_000);
+            long units = 0;
             for (int j = 0; j < lots; j++) {
                 LocalDate expiry = day(in.readLong());
                 int q = range(in.readInt(), 1, Integer.MAX_VALUE);
+                if ((units += q) > Integer.MAX_VALUE) throw new IOException("Invalid shelf total");
                 addLot(s, expiry, q);
             }
         }
