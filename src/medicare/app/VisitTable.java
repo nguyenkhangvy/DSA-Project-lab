@@ -19,7 +19,40 @@ final class VisitTable extends JTable {
     }
     private final Rows model = new Rows();
     private int selected;
+    private int waitColumn = -1;
+    private boolean hasAlerts;
+    private int frame;
+    private final Icon warning = new Icon() {
+        public int getIconWidth() { return 26; }
+        public int getIconHeight() { return 24; }
+        public void paintIcon(Component owner, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D)graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            double swing = frame < 24 ? Math.sin(frame * Math.PI / 6) : 0;
+            g.translate(x + 13 + 3 * swing, y + 12);
+            g.rotate(0.38 * swing);
+            g.setColor(RED);
+            g.fillOval(-10,-10,20,20);
+            g.setColor(WHITE);
+            g.fillRoundRect(-2,-7,4,9,3,3);
+            g.fillOval(-2,3,4,4);
+            g.dispose();
+        }
+    };
+    private final Timer shake = new Timer(40, e -> {
+        if (!isShowing() || !hasAlerts || waitColumn < 0) return;
+        frame = (frame + 1) % 48;
+        if (frame > 24) return;
+        Rectangle area = getVisibleRect();
+        Rectangle column = getCellRect(0,waitColumn,true);
+        repaint(column.x,area.y,column.width,area.height);
+    });
+    private void syncAlerts() {
+        if (hasAlerts && isShowing()) shake.start();
+        else { shake.stop(); frame = 0; }
+    }
     VisitTable() {
+        addHierarchyListener(e -> syncAlerts());
         setModel(model);
         setRowHeight(43); setShowGrid(false);
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -49,7 +82,12 @@ final class VisitTable extends JTable {
                         l.setFont(font(13,true)); l.setText("●  " + text);
                     }
                 }
-                if (text.startsWith("! ")) l.setForeground(RED);
+                l.setIcon(null);
+                if (c == waitColumn && text.startsWith("! ")) {
+                    l.setIcon(warning);
+                    l.setText(text.substring(1).stripLeading());
+                    l.setForeground(RED);
+                }
                 return l;
             }
         });
@@ -61,10 +99,17 @@ final class VisitTable extends JTable {
     void begin(String... headers) {
         selected = selectedId();
         model.headers = headers;
+        waitColumn = -1;
+        hasAlerts = false;
+        for (int i=0;i<headers.length;i++) if ("Wait".equals(headers[i])) waitColumn=i;
         model.rows = new DynamicArray<>();
     }
-    void append(int id, String... columns) { model.rows.add(new Row(id,columns)); }
+    void append(int id, String... columns) {
+        if (waitColumn >= 0 && columns[waitColumn].startsWith("! ")) hasAlerts = true;
+        model.rows.add(new Row(id,columns));
+    }
     void finish(int... widths) {
+        syncAlerts();
         model.fireTableStructureChanged();
         for (int c = 0; c < widths.length; c++) getColumnModel().getColumn(c).setPreferredWidth(widths[c]);
         if (selected > 0) for (int i = 0; i < model.rows.size(); i++) {

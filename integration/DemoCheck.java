@@ -90,7 +90,12 @@ public final class DemoCheck {
         try {
             click(frame,"Patient queue");
             var search=find(frame,javax.swing.JTextField.class,0);
+            var queue=find(frame,VisitTable.class,0);
+            var alert=(javax.swing.JLabel)queue.prepareRenderer(queue.getCellRenderer(0,4),0,4);
+            assert alert.getIcon()!=null && alert.getText().endsWith("min");
             search.setText("P1");
+            var normal=(javax.swing.JLabel)queue.prepareRenderer(queue.getCellRenderer(0,4),0,4);
+            assert normal.getIcon()==null;
             assert find(frame,VisitTable.class,0).getRowCount()==1;
             click(frame,"Call next");
             assert c.owned(1,3).stage()==Stage.EXAM : "Filter changed call order";
