@@ -120,11 +120,11 @@ public final class DemoCheck {
             click(frame,"Call next"); click(frame,"Examinations");
             select(frame,6); click(frame,"Refer to department");
             assert c.reception.room(1,2).next().id()==6;
-            click(frame,"Patient queue"); select(frame,1); click(frame,"Move");
+            click(frame,"Patient queue"); select(frame,1); click(frame,"Change Department");
             assert c.owned(1,1).department()==2;
             select(frame,2); click(frame,"Cancel");
             assert c.owned(1,2).stage()==Stage.CANCELLED;
-            select(frame,5); click(frame,"Transfer");
+            select(frame,5); click(frame,"Transfer Hospital");
             assert c.owned(2,5).stage()==Stage.WAITING;
             click(frame,"Doctor network");
             click(frame,"Beds & pharmacy");
@@ -179,6 +179,13 @@ public final class DemoCheck {
                         pane.paint(g);
                         g.dispose();
                         ImageIO.write(image,"png",new File("build/page"+id+".png"));
+                    }
+                    frame.setSize(1040,620);
+                    frame.showPage(0);
+                    frame.validate();
+                    for (String label : new String[]{"Change Department","Transfer Hospital","Cancel","Call next"}) {
+                        JButton b=button(frame.getContentPane(),label);
+                        assert b.getVisibleRect().equals(new java.awt.Rectangle(b.getSize())) : label;
                     }
                     exercise(frame,demo.clinic);
                 } catch (Exception e) { throw new RuntimeException(e); }

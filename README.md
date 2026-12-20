@@ -13,10 +13,10 @@ The launch script uses .mysql-demo/ only. It leaves Windows service MySQL80 and 
 
 ## Demo walk-through
 
-- Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Move corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.
+- Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Change Department corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.
 - Call next twice. A third call reports no local doctor and preserves the queue. Click Doctor aid. Open Doctor network and inspect the roster. Choose H03 to see H01 → H02 → H03 at 7 km.
 - In Examinations select a visit and Complete exam → Grey Mist Fever. Central initially holds 12 Febrinol units and this fictional prescription needs 20. In Care click Retry & request medicine. Riverside supplies exactly 8 on a fresh demo. Check Activity history. A borrowed doctor returns on exam completion.
-- Use Mark absent and No-shows → Return to queue. Refer to department completes the current segment and starts a fresh queue time. Transfer sends a waiting visit to the nearest eligible hospital.
+- Use Mark absent and No-shows → Return to queue. Refer to department completes the current segment and starts a fresh queue time. Transfer Hospital sends a waiting visit to the nearest eligible hospital.
 - Complete an exam with Hollow Stomach Disorder for a two-day admission. Inspect Beds & pharmacy. Edit time directly in the top bar, advance three days, check the freed bed and discharge record. Set Pause to freeze a scenario. The clock cannot rewind over processed activity. It never changes Windows time.
 - Close and reopen with Start.bat. Patient identities and history are shared. Queues, local inventory, beds and doctors are scoped by the signed-in hospital.
 

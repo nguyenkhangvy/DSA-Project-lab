@@ -209,12 +209,12 @@ final class Desktop extends JFrame {
     }
 
     private JPanel actions() {
-        var bar = box(new BorderLayout());
-        if (tab <= 3) bar.add(secondary("Details",this::details),BorderLayout.WEST);
+        var bar = box(new BorderLayout(0,6));
+        if (tab > 0 && tab <= 3) bar.add(secondary("Details",this::details),BorderLayout.WEST);
         switch (tab) {
             case 0 -> {
-                bar.add(row(secondary("Update",this::change),secondary("Move",this::departmentMove),
-                        secondary("Transfer",this::transfer),secondary("Cancel",this::cancel)));
+                bar.add(row(secondary("Details",this::details),secondary("Update",this::change),secondary("Change Department",this::departmentMove),
+                        secondary("Transfer Hospital",this::transfer),secondary("Cancel",this::cancel)),BorderLayout.NORTH);
                 bar.add(row(secondary("Doctor aid",() -> execute(() -> c.call(hospital,dept(),true))),
                         Style.action("Call next  →",() -> execute(() -> c.call(hospital,dept(),false)))),BorderLayout.EAST);
             }
