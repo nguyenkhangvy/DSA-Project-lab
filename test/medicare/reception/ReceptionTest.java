@@ -1,0 +1,42 @@
+package medicare.reception;
+
+import java.io.*;
+import java.time.LocalDateTime;
+
+public class ReceptionTest {
+    private static void rejected(Runnable operation) {
+        try { operation.run(); throw new AssertionError("Should have been rejected"); }
+        catch (IllegalArgumentException expected) { }
+    }
+    public static void main(String[] args) throws Exception {
+        var r = new Reception();
+        var t = LocalDateTime.of(2026, 12, 20, 9, 0);
+        var birth = t.toLocalDate().minusYears(18);
+        int p = r.create("Nguyễn An", "000000000012", birth, "F", "", "", t.toLocalDate());
+        rejected(() -> r.create("B", "000000000012", birth, "F", "", "", t.toLocalDate()));
+        var v = r.register(p, 1, 1, 3, "Example", t);
+        rejected(() -> r.register(p, 2, 1, 1, "", t));
+        r.move(v, 1, 2, t.plusMinutes(1));
+        assert r.room(1, 2).next().joined().equals(t);
+        r.call(v, 12, t.plusMinutes(2));
+        r.absent(v, t.plusMinutes(3));
+        r.rejoin(v, t.plusMinutes(4));
+        assert r.room(1, 2).next().joined().equals(t.plusMinutes(4));
+        r.call(v, 12, t.plusMinutes(5));
+        r.move(v, 1, 3, t.plusMinutes(9));
+        var bytes = new ByteArrayOutputStream();
+        r.writeTo(new DataOutputStream(bytes));
+        var restored = Reception.readFrom(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        assert restored.patient(p).name().equals("Nguyễn An");
+        assert restored.room(1, 3).next().joined().equals(t.plusMinutes(9));
+        assert restored.visit(1).arrival.equals(t);
+        assert r.eventCount() == restored.eventCount();
+        r.call(v, 15, t.plusMinutes(10));
+        r.finish(v, 11, "Synthetic", true, t.plusMinutes(12));
+        r.discharged(v, t.plusDays(1));
+        assert v.pending() && v.stage() == Reception.Stage.CARE;
+        r.dispensed(v, t.plusDays(2));
+        assert v.stage() == Reception.Stage.CLOSED;
+        r.cancel(r.register(p, 2, 1, 5, "", t.plusDays(3)), t.plusDays(4));
+    }
+}

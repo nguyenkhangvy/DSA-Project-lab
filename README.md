@@ -1,0 +1,43 @@
+# MediCare | Hospital network and patient scheduling
+
+Java 17, Swing, MySQL and handwritten data structures. Synthetic classroom data only. This program does not diagnose real patients.
+
+## Run on Windows
+
+1. Open the repository root in VS Code. Put JDK 17 and MySQL Server 8.4 tools (mysqld.exe, mysql.exe, mysqladmin.exe) on PATH. Place MySQL Connector/J in lib/ as mysql-connector-j-9.7.0.jar. Create the lib directory if needed. The driver is ignored by Git.
+2. Double-click **Start.bat**. The launcher compiles src/, opens a private MySQL instance on 127.0.0.1 port 33317 and shuts it down after the Java app exits. Keep the launcher window open. Close the Swing window normally. Do not start two copies.
+3. On the first launch set a password of at least six characters for each of the five demo hospital accounts. Use demo-only passwords. Select Central and sign in. Use Sign out to switch hospitals. The production demo begins with five fictional waiting patients, 150 doctors, 150 beds and stock for the FEFO scenarios.
+4. Use Start.bat for the integrated application. Running Main from the editor alone does not start the private MySQL process.
+
+The launch script uses .mysql-demo/ only. It leaves Windows service MySQL80 and its databases untouched. This directory contains local credentials and data. Do not copy it into a submission or put it in Git. If the console was closed abruptly, check for an existing instance on port 33317 before retrying. Stop only the private instance using mysqladmin.exe with its .mysql-demo/admin.cnf defaults file. Do not terminate the system service.
+
+## Demo walk-through
+
+- Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Move corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.
+- Call next twice. A third call reports no local doctor and preserves the queue. Click Doctor aid. Open Doctor network and inspect the roster. Choose H03 to see H01 → H02 → H03 at 7 km.
+- In Examinations select a visit and Complete exam → Grey Mist Fever. Central initially holds 12 Febrinol units and this fictional prescription needs 20. In Care click Retry & request medicine. Riverside supplies exactly 8 on a fresh demo. Check Activity history. A borrowed doctor returns on exam completion.
+- Use Mark absent and No-shows → Return to queue. Refer to department completes the current segment and starts a fresh queue time. Transfer sends a waiting visit to the nearest eligible hospital.
+- Complete an exam with Hollow Stomach Disorder for a two-day admission. Inspect Beds & pharmacy. Edit time directly in the top bar, advance three days, check the freed bed and discharge record. Set Pause to freeze a scenario. The clock cannot rewind over processed activity. It never changes Windows time.
+- Close and reopen with Start.bat. Patient identities and history are shared. Queues, local inventory, beds and doctors are scoped by the signed-in hospital.
+
+## Checks
+
+Run from the root in PowerShell. The test runner uses only the JDK.
+
+~~~powershell
+.\Test.bat
+.\Test.bat core
+.\Start.bat -Verify
+.\Start.bat -Preview
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Bench.ps1
+~~~
+
+- Test.bat runs all main-based assertions, including cross-module cases. core, network and resources can also run independently.
+- Verify checks login, recovery and stale-write protection against medicare_check on the private server. The app uses medicare_demo. Preview renders all eight pages using synthetic in-memory data to build/page0.png through build/page7.png.
+- Benchmark outputs and caveats are in [docs/benchmarks](docs/benchmarks/README.md). The tests and benchmarks are separate from the GUI.
+
+## Implementation boundaries
+
+See [requirements](PROJECT_SPECIFICATION.md), [API contracts](ARCHITECTURE.md). src/medicare/app/Clinic.java coordinates services. Session saves one versioned snapshot and appended activity rows in a MySQL transaction. The SQL schema lives in sql/schema.sql. Staff passwords are salted PBKDF2 hashes. Mutable entities are stored in the checkpoint, so individual patient tables are not queryable. Checkpoint cost grows with total saved data. SQL does not choose priorities or routes.
+
+This is a single-PC course demo. Writes are synchronous on Swing's event thread. Large checkpoints can make the interface pause. Test algorithms separately from UI latency. Do not enter real health records.

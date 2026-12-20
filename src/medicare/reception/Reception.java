@@ -1,0 +1,262 @@
+package medicare.reception;
+
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import medicare.dsa.DynamicArray;
+import medicare.dsa.LongMap;
+import medicare.reception.WaitingRoom.Ticket;
+
+/** Patient identities are shared. A visit has exactly one current owner and at most one queue ticket. */
+public final class Reception {
+    public record Patient(int id, String name, String cccd, LocalDate birth, String gender,
+                          String phone, String address) {}
+    public record Event(LocalDateTime at, int hospital, int visitId, String detail) {}
+    public enum Stage { WAITING, EXAM, ABSENT, CARE, CLOSED, CANCELLED }
+
+    public static final class Visit {
+        public final int id, patientId;
+        public final String symptoms;
+        public final LocalDateTime arrival;
+        private int hospital, department, priority, doctor, disease;
+        private Stage stage = Stage.WAITING;
+        private boolean medicinePending, needsBed;
+
+        private Visit(int id, int patient, int h, int d, int level, String symptoms, LocalDateTime now) {
+            this.id = id;
+            patientId = patient;
+            hospital = h;
+            department = d;
+            priority = level;
+            this.symptoms = symptoms;
+            arrival = now;
+        }
+        public int hospital() { return hospital; }
+        public int department() { return department; }
+        public int priority() { return priority; }
+        public int doctor() { return doctor; }
+        public int disease() { return disease; }
+        public Stage stage() { return stage; }
+        public boolean pending() { return medicinePending; }
+        public boolean needsBed() { return needsBed; }
+    }
+
+    private final WaitingRoom[][] rooms = new WaitingRoom[6][6];
+    private final DynamicArray<Patient> people = new DynamicArray<>();
+    private final DynamicArray<Visit> visits = new DynamicArray<>();
+    private final DynamicArray<Event> history = new DynamicArray<>();
+    private final LongMap<Visit> active = new LongMap<>();
+    private final LongMap<Patient> citizens = new LongMap<>();
+    private long sequence;
+
+    public Reception() {
+        for (int h = 1; h <= 5; h++)
+            for (int d = 1; d <= 5; d++) rooms[h][d] = new WaitingRoom();
+    }
+    public int eventCount() { return history.size(); }
+    public Event event(int index) { return history.get(index); }
+    public int visitCount() { return visits.size(); }
+    public int patientCount() { return people.size(); }
+    public Patient patient(int id) {
+        require(id > 0 && id <= people.size(), "Unknown patient ID.");
+        return people.get(id - 1);
+    }
+    public Visit visit(int id) {
+        require(id > 0 && id <= visits.size(), "Unknown visit.");
+        return visits.get(id - 1);
+    }
+    public WaitingRoom room(int h, int d) {
+        require(h >= 1 && h <= 5 && d >= 1 && d <= 5, "Invalid hospital or department.");
+        return rooms[h][d];
+    }
+    private WaitingRoom room(Visit v) { return room(v.hospital, v.department); }
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new IllegalArgumentException(message);
+    }
+
+    public int create(String name, String cccd, LocalDate birth, String gender, String phone,
+                      String address, LocalDate today) {
+        name = name.strip();
+        cccd = cccd.strip();
+        require(!name.isEmpty() && name.length() <= 120, "Enter a name (up to 120 characters).");
+        require(birth != null && !birth.isAfter(today), "Check the date of birth.");
+        require(cccd.isEmpty() || cccd.matches("[0-9]{12}"), "CCCD must be blank or 12 digits.");
+        if (!cccd.isEmpty()) {
+            Patient existing = citizens.get(Long.parseLong(cccd));
+            if (existing != null) throw new IllegalArgumentException("Use existing patient P" + existing.id());
+        }
+        Patient p = new Patient(people.size() + 1, name, cccd, birth, gender, phone, address);
+        addPatient(p);
+        return p.id();
+    }
+    private void addPatient(Patient p) {
+        people.add(p);
+        if (!p.cccd.isEmpty()) citizens.put(Long.parseLong(p.cccd), p);
+    }
+
+    public void log(LocalDateTime now, int hospital, int visit, String detail) {
+        history.add(new Event(now, hospital, visit, detail));
+    }
+    private void note(Visit v, LocalDateTime now, String detail) {
+        log(now, v.hospital, v.id, "D0" + v.department + "   " + detail);
+    }
+
+    public Visit register(int patientId, int hospital, int department, int priority,
+                          String symptoms, LocalDateTime now) {
+        patient(patientId);
+        require(active.get(patientId) == null, "Patient already has an active visit.");
+        require(symptoms.length() <= 500, "Use at most 500 characters for symptoms.");
+        Visit v = new Visit(visits.size() + 1, patientId, hospital, department, priority, symptoms, now);
+        room(v).enter(v.id, priority, now, ++sequence);
+        visits.add(v);
+        active.put(patientId, v);
+        note(v, now, "Registered at level " + priority + "   " + symptoms);
+        return v;
+    }
+
+    public void change(Visit v, int priority, LocalDateTime now) {
+        room(v).changeLevel(v.id, priority, now, ++sequence);
+        if (v.priority != priority) {
+            note(v, now, "Priority " + v.priority + " → " + priority);
+            v.priority = priority;
+        }
+    }
+    public void call(Visit v, int doctor, LocalDateTime now) {
+        require(doctor > 0 && v.stage == Stage.WAITING && room(v).next().id() == v.id,
+                "Only the next waiting patient can be called with a doctor.");
+        room(v).remove(v.id);
+        v.stage = Stage.EXAM;
+        v.doctor = doctor;
+        note(v, now, "Exam started with doctor #" + doctor);
+    }
+    public void absent(Visit v, LocalDateTime now) {
+        require(v.stage == Stage.EXAM || v.stage == Stage.WAITING, "Patient is not waiting or called.");
+        room(v).remove(v.id);
+        v.doctor = 0;
+        v.stage = Stage.ABSENT;
+        note(v, now, "No-show");
+    }
+    public void rejoin(Visit v, LocalDateTime now) {
+        require(v.stage == Stage.ABSENT, "Only an absent patient can rejoin.");
+        room(v).enter(v.id, v.priority, now, ++sequence);
+        v.stage = Stage.WAITING;
+        note(v, now, "Returned to queue");
+    }
+    public void cancel(Visit v, LocalDateTime now) {
+        require(v.stage == Stage.WAITING || v.stage == Stage.ABSENT, "Cannot cancel this visit.");
+        room(v).remove(v.id);
+        v.stage = Stage.CANCELLED;
+        active.remove(v.patientId);
+        note(v, now, "Cancelled");
+    }
+    public void move(Visit v, int hospital, int department, LocalDateTime now) {
+        require(v.hospital != hospital || v.department != department, "Choose another destination.");
+        WaitingRoom target = room(hospital, department);
+        boolean referral = v.stage == Stage.EXAM;
+        if (referral) {
+            require(v.hospital == hospital, "Referral must be within the hospital.");
+            target.enter(v.id, v.priority, now, ++sequence);
+        } else {
+            require(v.stage == Stage.WAITING, "Visit is not waiting.");
+            room(v).transferTo(target, v.id);
+        }
+        note(v, now, (referral ? "Exam ended, referral" : v.hospital == hospital ? "Corrected department" :
+                "Hospital transfer") + " → H0" + hospital + " D0" + department);
+        v.hospital = hospital;
+        v.department = department;
+        v.stage = Stage.WAITING;
+        v.doctor = 0;
+    }
+
+    public void finish(Visit v, int disease, String description, boolean needsBed, LocalDateTime now) {
+        require(v.stage == Stage.EXAM && disease > 0 && (disease - 1) / 5 + 1 == v.department,
+                "Choose one diagnosis from the current department.");
+        v.stage = Stage.CARE;
+        v.disease = disease;
+        v.doctor = 0;
+        v.medicinePending = true;
+        v.needsBed = needsBed;
+        note(v, now, "Exam completed   " + description);
+    }
+    public void moveForBed(Visit v, int hospital, LocalDateTime now) {
+        require(v.needsBed && hospital != v.hospital, "Invalid admission transfer.");
+        room(hospital, v.department);
+        note(v, now, "Bed transfer to H0" + hospital);
+        v.hospital = hospital;
+    }
+    public void dispensed(Visit v, LocalDateTime now) {
+        require(v.medicinePending, "Prescription already dispensed.");
+        v.medicinePending = false;
+        note(v, now, "Prescription dispensed");
+        closeIfDone(v);
+    }
+    public void discharged(Visit v, LocalDateTime now) {
+        require(v.needsBed, "No admission to discharge.");
+        v.needsBed = false;
+        note(v, now, "Discharged");
+        closeIfDone(v);
+    }
+    private void closeIfDone(Visit v) {
+        if (!v.medicinePending && !v.needsBed) {
+            v.stage = Stage.CLOSED;
+            active.remove(v.patientId);
+        }
+    }
+
+    public void writeTo(DataOutput out) throws IOException {
+        out.writeLong(sequence);
+        out.writeInt(people.size());
+        for (int i = 0; i < people.size(); i++) {
+            Patient p = people.get(i);
+            out.writeUTF(p.name); out.writeUTF(p.cccd); out.writeUTF(p.birth.toString());
+            out.writeUTF(p.gender); out.writeUTF(p.phone); out.writeUTF(p.address);
+        }
+        out.writeInt(visits.size());
+        for (int i = 0; i < visits.size(); i++) {
+            Visit v = visits.get(i);
+            out.writeInt(v.patientId); out.writeInt(v.hospital); out.writeInt(v.department);
+            out.writeInt(v.priority); out.writeUTF(v.symptoms); out.writeUTF(v.arrival.toString());
+            out.writeUTF(v.stage.name()); out.writeInt(v.doctor); out.writeInt(v.disease);
+            out.writeBoolean(v.medicinePending); out.writeBoolean(v.needsBed);
+            if (v.stage == Stage.WAITING) {
+                Ticket t = room(v).find(v.id);
+                out.writeUTF(t.joined().toString()); out.writeUTF(t.levelSince().toString());
+                out.writeLong(t.sequence());
+            }
+        }
+        out.writeInt(history.size());
+        for (int i = 0; i < history.size(); i++) {
+            Event e = history.get(i);
+            out.writeUTF(e.at.toString()); out.writeInt(e.hospital);
+            out.writeInt(e.visitId); out.writeUTF(e.detail);
+        }
+    }
+    public static Reception readFrom(DataInput in) throws IOException {
+        Reception r = new Reception();
+        r.sequence = in.readLong();
+        int count = in.readInt();
+        for (int i = 1; i <= count; i++) {
+            r.addPatient(new Patient(i, in.readUTF(), in.readUTF(), LocalDate.parse(in.readUTF()),
+                    in.readUTF(), in.readUTF(), in.readUTF()));
+        }
+        count = in.readInt();
+        for (int i = 1; i <= count; i++) {
+            Visit v = new Visit(i, in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readUTF(),
+                    LocalDateTime.parse(in.readUTF()));
+            v.stage = Stage.valueOf(in.readUTF()); v.doctor = in.readInt(); v.disease = in.readInt();
+            v.medicinePending = in.readBoolean(); v.needsBed = in.readBoolean();
+            r.visits.add(v);
+            if (v.stage != Stage.CANCELLED && v.stage != Stage.CLOSED) r.active.put(v.patientId, v);
+            if (v.stage == Stage.WAITING) {
+                r.room(v).add(new Ticket(i, v.priority, LocalDateTime.parse(in.readUTF()),
+                        LocalDateTime.parse(in.readUTF()), in.readLong()));
+            }
+        }
+        count = in.readInt();
+        for (int i = 0; i < count; i++) r.log(LocalDateTime.parse(in.readUTF()),
+                in.readInt(), in.readInt(), in.readUTF());
+        return r;
+    }
+}

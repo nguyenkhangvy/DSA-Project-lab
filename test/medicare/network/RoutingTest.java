@@ -1,0 +1,93 @@
+package medicare.network;
+
+/** Shortest paths on the fixed road map and on small custom graphs. */
+public final class RoutingTest {
+    private static final NetworkService SERVICE = new NetworkService();
+
+    public static void main(String[] args) {
+        indirectRouteBeatsDirectRoad();
+        pathMayCrossIneligibleHospital();
+        equalDistanceChoosesLowestHospital();
+        sourceIsNeverItsOwnDonor();
+        noEligibleHospitalGivesNull();
+        allPairDistancesMatchHandCalculation();
+        unreachableVertexHasNoPath();
+        badInputsAreRejected();
+    }
+
+    private static boolean[] mask(int... hospitals) {
+        boolean[] eligible = new boolean[6];
+        for (int h : hospitals) eligible[h] = true;
+        return eligible;
+    }
+
+    private static void expect(int source, boolean[] eligible, int hospital, int km, int... path) {
+        NetworkService.Route route = SERVICE.nearest(source, eligible);
+        Check.that(route != null, "Route from " + source + " is missing");
+        Check.equal(hospital, route.hospital(), "Destination from " + source);
+        Check.equal(km, route.km(), "Distance from " + source);
+        Check.equal(path.length, route.path().length, "Path length from " + source);
+        for (int i = 0; i < path.length; i++) {
+            Check.equal(path[i], route.path()[i], "Path step " + i + " from " + source);
+        }
+    }
+
+    private static void indirectRouteBeatsDirectRoad() {
+        expect(1, mask(3), 3, 7, 1, 2, 3);
+    }
+
+    private static void pathMayCrossIneligibleHospital() {
+        expect(1, mask(5), 5, 11, 1, 2, 3, 5);
+    }
+
+    private static void equalDistanceChoosesLowestHospital() {
+        // H04 reaches both H02 (direct 6) and H03 (4-5-3 = 6).
+        expect(4, mask(2, 3), 2, 6, 4, 2);
+        expect(4, mask(3), 3, 6, 4, 5, 3);
+    }
+
+    private static void sourceIsNeverItsOwnDonor() {
+        expect(1, mask(1, 5), 5, 11, 1, 2, 3, 5);
+        Check.equal(null, SERVICE.nearest(1, mask(1)), "Only the source is eligible");
+    }
+
+    private static void noEligibleHospitalGivesNull() {
+        Check.equal(null, SERVICE.nearest(2, mask()), "Empty mask");
+    }
+
+    private static void allPairDistancesMatchHandCalculation() {
+        int[][] km = {
+            {0, 4, 7, 10, 11},
+            {4, 0, 3, 6, 7},
+            {7, 3, 0, 6, 4},
+            {10, 6, 6, 0, 2},
+            {11, 7, 4, 2, 0}
+        };
+        for (int from = 1; from <= 5; from++) {
+            for (int to = 1; to <= 5; to++) {
+                if (from == to) continue;
+                Check.equal(km[from - 1][to - 1], SERVICE.nearest(from, mask(to)).km(),
+                    "Distance " + from + " to " + to);
+            }
+        }
+    }
+
+    private static void unreachableVertexHasNoPath() {
+        RoadGraph graph = new RoadGraph(3);
+        graph.addRoad(1, 2, 5);
+        RoadGraph.Paths paths = graph.shortestPaths(1);
+        Check.that(paths.reachable(2), "Vertex 2 is connected");
+        Check.that(!paths.reachable(3), "Vertex 3 is isolated");
+        Check.equal(null, paths.pathTo(3), "Isolated vertex path");
+    }
+
+    private static void badInputsAreRejected() {
+        Check.rejects(() -> SERVICE.nearest(0, mask(1)), "Hospital 0");
+        Check.rejects(() -> SERVICE.nearest(6, mask(1)), "Hospital 6");
+        Check.rejects(() -> SERVICE.nearest(1, null), "Null mask");
+        Check.rejects(() -> SERVICE.nearest(1, new boolean[5]), "Short mask");
+        RoadGraph graph = new RoadGraph(2);
+        Check.rejects(() -> graph.addRoad(1, 2, 0), "Zero length road");
+        Check.rejects(() -> graph.addRoad(1, 1, 3), "Self loop");
+    }
+}

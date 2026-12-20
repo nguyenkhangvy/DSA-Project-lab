@@ -1,0 +1,426 @@
+package medicare.app;
+
+import java.awt.*;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import medicare.network.NetworkPanel;
+import medicare.resources.ResourcesPanel;
+import medicare.reception.Reception.Stage;
+import medicare.reception.Reception.Visit;
+import static medicare.app.Clinic.*;
+import static medicare.app.Style.*;
+
+final class Desktop extends JFrame {
+    private static final String[] PAGES = {"Patient queue","Examinations","Care","No-shows",
+            "Patient records","Doctor network","Beds & pharmacy","Activity history"};
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+            .withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
+    private final Session session;
+    private final Clinic c;
+    private final int hospital;
+    private final Runnable logout;
+    private final Timer tick;
+    private final JPanel page = box(new BorderLayout(0,16));
+    private final JButton[] links = new JButton[PAGES.length];
+    private final JLabel title = label("",27,INK,true), hint = label("",14,MUTED,false);
+    private final JButton clock = secondary("",this::editClock);
+    private final JPanel toolbar = box(new FlowLayout(FlowLayout.RIGHT,6,0));
+    private final JComboBox<String> department = new JComboBox<>(DEPARTMENTS);
+    private final JComboBox<String> level = new JComboBox<>();
+    private final VisitTable table = new VisitTable();
+    private final JTextField search = new JTextField(16);
+    private final NetworkPanel network;
+    private final ResourcesPanel resources;
+    private final JLabel[] counts = new JLabel[3];
+    private int tab;
+    private boolean busy;
+    private LocalDateTime earliestDischarge;
+
+    Desktop(Session session, int hospital, Runnable logout) {
+        super("MediCare    /    " + HOSPITALS[hospital-1] + " Hospital");
+        this.session = session;
+        this.c = session.clinic;
+        this.hospital = hospital;
+        this.logout = logout;
+        network = new NetworkPanel(c.network);
+        resources = new ResourcesPanel(c.resources);
+        Style.inventory(resources);
+        tick = new Timer(1000,e -> updateTime());
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setMinimumSize(new Dimension(1040,620));
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setSize(Math.min(1290,screen.width),Math.min(815,screen.height));
+        setLocationRelativeTo(null);
+        add(sidebar(),BorderLayout.WEST);
+        JPanel body = new JPanel(new BorderLayout(0,16));
+        body.setBackground(BG); body.setBorder(new EmptyBorder(18,22,16,22));
+        JPanel upper = box(new BorderLayout(0,14));
+        JPanel strip = box(new BorderLayout());
+        strip.add(label("H0"+hospital+"   /   "+HOSPITALS[hospital-1]+" Hospital",16,MUTED,true));
+        strip.add(clock,BorderLayout.EAST); upper.add(strip,BorderLayout.NORTH);
+        JPanel heading = box(new BorderLayout()); heading.add(title); heading.add(toolbar,BorderLayout.EAST);
+        upper.add(heading); body.add(upper,BorderLayout.NORTH);
+        body.add(page); body.add(hint,BorderLayout.SOUTH); add(body);
+        level.addItem("All priorities");
+        for (String item : LEVELS) level.addItem(item);
+        for (JComboBox<?> combo : new JComboBox<?>[]{department,level}) {
+            combo.setFont(font(14,false)); combo.setBackground(WHITE);
+            combo.addActionListener(e -> refresh());
+        }
+        search.setFont(font(15,false));
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { refresh(); }
+            public void removeUpdate(DocumentEvent e) { refresh(); }
+            public void changedUpdate(DocumentEvent e) { refresh(); }
+        });
+        updateSchedule();
+        showPage(0);
+        updateTime();
+        tick.start();
+    }
+
+    @Override public void dispose() { tick.stop(); super.dispose(); }
+
+    private JPanel sidebar() {
+        var side = new JPanel(new BorderLayout());
+        side.setPreferredSize(new Dimension(198,0)); side.setBackground(NAVY);
+        side.setBorder(new EmptyBorder(20,13,18,13));
+        var nav = box(new GridLayout(0,1,0,7));
+        nav.add(label("  +  MediCare",23,WHITE,true));
+        nav.add(label("    RECEPTION",12,new Color(0xA5C1EC),true));
+        for (int i = 0; i < links.length; i++) {
+            final int id = i;
+            var b = button(PAGES[i],NAVY,WHITE,() -> showPage(id));
+            b.setHorizontalAlignment(SwingConstants.LEFT); links[i] = b; nav.add(b);
+        }
+        side.add(nav,BorderLayout.NORTH);
+        side.add(button("Sign out",new Color(0x1D4477),WHITE,() -> {
+            dispose(); SwingUtilities.invokeLater(logout);
+        }),BorderLayout.SOUTH);
+        return side;
+    }
+
+    private int dept() { return department.getSelectedIndex()+1; }
+    private void updateTime() {
+        if (busy) return;
+        var t = c.clock.now();
+        clock.setText((c.clock.paused() ? "Paused   " : "") + STAMP.format(t) + "    /    Edit time");
+        if (t.isAfter(c.time()) && (t.getMinute()!=c.time().getMinute()
+                || !t.toLocalDate().equals(c.time().toLocalDate()) || t.getHour()!=c.time().getHour()
+                || due(t))) {
+            try {
+                boolean newDay = !t.toLocalDate().equals(c.time().toLocalDate());
+                if (newDay || due(t)) session.apply(() -> { c.advance(t); return ""; });
+                else c.advance(t);
+                updateSchedule();
+                refresh();
+            } catch (Exception e) { tick.stop(); error(this,e); }
+        }
+    }
+    private boolean due(LocalDateTime time) {
+        return earliestDischarge != null && !earliestDischarge.isAfter(time);
+    }
+    private void updateSchedule() {
+        earliestDischarge = null;
+        for (int h = 1; h <= 5; h++) for (int b = 1; b <= 30; b++) {
+            var time = c.resources.dueAt(h,b);
+            if (time != null && (earliestDischarge == null || time.isBefore(earliestDischarge)))
+                earliestDischarge = time;
+        }
+    }
+
+    private void execute(Session.Command task) {
+        busy = true;
+        try {
+            String message = session.apply(() -> {
+                c.advance(c.clock.now());
+                return task.run();
+            });
+            updateSchedule();
+            refresh();
+            if (!message.isEmpty()) JOptionPane.showMessageDialog(this,message,"MediCare",JOptionPane.PLAIN_MESSAGE);
+        } catch (Exception e) { refresh(); error(this,e); }
+        finally { busy = false; }
+    }
+    private void editClock() {
+        busy = true;
+        try {
+            var date = new JTextField(STAMP.format(c.clock.now()));
+            var pause = new JCheckBox("Pause simulated time",c.clock.paused());
+            var reset = new JCheckBox("Use current Windows time");
+            if (form(this,"System clock","YYYY-MM-DD HH:mm:ss",date,"",pause,"",reset)) {
+                var t = reset.isSelected() ? ClinicClock.realTime() : LocalDateTime.parse(date.getText().strip(),STAMP);
+                session.apply(() -> { c.adjust(t,pause.isSelected()); return ""; });
+                updateSchedule();
+                refresh();
+            }
+        } catch (Exception e) { error(this,e); }
+        finally { busy = false; updateTime(); }
+    }
+
+    void showPage(int id) {
+        tab = id;
+        for (int i = 0; i < links.length; i++) links[i].setBackground(i == tab ? BLUE : NAVY);
+        table.clearSelection();
+        title.setText(PAGES[tab]); toolbar.removeAll(); page.removeAll();
+        if (id == 5 || id == 6) {
+            if (id == 6) toolbar.add(Style.action("+  Import medicine",this::stock));
+            page.add(id == 5 ? network : resources);
+        } else {
+            var top = box(new BorderLayout(0,14));
+            var tools = box(new BorderLayout());
+            search.setPreferredSize(new Dimension(170,31));
+            tools.add(row(label(id == 7 ? "Search history" : "ID or name",14,MUTED,false),search),BorderLayout.WEST);
+            if (id == 0) {
+                var stats = box(new GridLayout(1,3,14,0));
+                String[] labels = {"Waiting","Critical & emergency","Doctors available"};
+                Color[] colors = {BLUE,RED,TEAL};
+                for (int i = 0; i < 3; i++) {
+                    var card = card(new BorderLayout());
+                    card.add(label(labels[i],14,MUTED,true),BorderLayout.NORTH);
+                    counts[i] = label("",27,colors[i],true);
+                    card.add(counts[i]); stats.add(card);
+                }
+                top.add(stats,BorderLayout.NORTH);
+                tools.add(row(department,level),BorderLayout.EAST);
+            }
+            top.add(tools,BorderLayout.SOUTH);
+            page.add(top,BorderLayout.NORTH);
+            JPanel list = card(new BorderLayout());
+            var scroll = new JScrollPane(table);
+            scroll.setBorder(null); list.add(scroll);
+            page.add(list);
+            page.add(actions(),BorderLayout.SOUTH);
+        }
+        if (id == 0 || id == 4) toolbar.add(Style.action("+  Register patient",() -> register(0)));
+        if (id == 1) toolbar.add(Style.action("Complete exam",this::finish));
+        if (id == 2) toolbar.add(Style.action("Retry & request medicine",() -> selected(v -> c.retry(v))));
+        search.setText("");
+        refresh();
+        getContentPane().revalidate(); getContentPane().repaint();
+    }
+
+    private JPanel actions() {
+        var bar = box(new BorderLayout());
+        if (tab <= 3) bar.add(secondary("Details",this::details),BorderLayout.WEST);
+        switch (tab) {
+            case 0 -> {
+                bar.add(row(secondary("Update",this::change),secondary("Move",this::departmentMove),
+                        secondary("Transfer",this::transfer),secondary("Cancel",this::cancel)));
+                bar.add(row(secondary("Doctor aid",() -> execute(() -> c.call(hospital,dept(),true))),
+                        Style.action("Call next  →",() -> execute(() -> c.call(hospital,dept(),false)))),BorderLayout.EAST);
+            }
+            case 1 -> bar.add(row(secondary("Refer to department",this::departmentMove),
+                    secondary("Mark absent",() -> selected(v -> { c.absent(v); return ""; }))));
+            case 2 -> bar.add(row(secondary("Transfer for bed",this::transfer)));
+            case 3 -> bar.add(row(secondary("Cancel visit",this::cancel),
+                    Style.action("Return to queue",() -> selected(v -> { c.reception.rejoin(v,c.time()); return ""; }))));
+            case 4 -> bar.add(row(secondary("View history",() -> {
+                int pid = table.selectedId();
+                if (pid > 0) { showPage(7); search.setText("P"+pid+" "); }
+                else choose();
+            }),Style.action("Register returning patient",() -> {
+                if (table.selectedId() > 0) register(table.selectedId()); else choose();
+            })));
+            case 7 -> bar.add(secondary("Read full event",() -> {
+                if (table.selectedId() < 1) choose();
+                else JOptionPane.showMessageDialog(this,c.reception.event(table.selectedId()-1).detail());
+            }),BorderLayout.WEST);
+        }
+        return bar;
+    }
+
+    private void refresh() {
+        var r = c.reception;
+        var now = c.time();
+        String q = search.getText().toLowerCase();
+        if (tab == 5) {
+            network.refresh(hospital,now);
+            hint.setText("Request a doctor from Patient queue when your local team is busy.");
+            return;
+        }
+        if (tab == 6) {
+            resources.refresh(hospital,now);
+            hint.setText("Inventory is local to this hospital. Use Care to request missing medicine.");
+            return;
+        }
+        if (tab == 0) {
+            var room = r.room(hospital,dept());
+            var tickets = room.ordered();
+            int urgent = 0, alerts = 0;
+            table.begin("Visit","Patient","Priority","Arrival","Wait","Patient ID");
+            for (var t : tickets) {
+                var v = r.visit(t.id());
+                var name = r.patient(v.patientId).name();
+                if (t.priority() <= 2) urgent++;
+                boolean warning = t.warning(now);
+                if (warning) alerts++;
+                if (level.getSelectedIndex() != 0 && level.getSelectedIndex() != t.priority()) continue;
+                if (!matches(q,v,name)) continue;
+                String wait = (warning ? "!  " : "") + Duration.between(t.joined(),now).toMinutes()+" min";
+                table.append(v.id,"V"+v.id,name,LEVELS[t.priority()-1],v.arrival.format(HM),wait,"P"+v.patientId);
+            }
+            table.finish(80,186,150,90,104,96);
+            counts[0].setText(""+tickets.length);
+            counts[1].setText(""+urgent);
+            counts[2].setText(""+c.network.idleDoctors(hospital,dept(),now));
+            hint.setText("Showing " + table.getRowCount() + " of " + tickets.length + "     •     " + alerts +
+                    " wait alerts     •     Next: " + (room.next()==null ? "—" :
+                    r.patient(r.visit(room.next().id()).patientId).name()));
+        } else if (tab == 4) {
+            table.begin("ID","Patient","Birth date","Gender","Phone","CCCD");
+            for (int i = r.patientCount(); i > 0; i--) {
+                var p = r.patient(i);
+                if (("P"+i+" "+p.name()+" "+p.cccd()+" "+p.phone()).toLowerCase().contains(q))
+                    table.append(i,"P"+i,p.name(),p.birth().toString(),p.gender(),p.phone(),p.cccd());
+            }
+            table.finish(65,162,99,104,111,135);
+            hint.setText("Shared patient directory    •    Search by ID, name, phone or CCCD");
+        } else if (tab == 7) {
+            table.begin("Time","Site","Visit","Patient","Event");
+            for (int i = r.eventCount()-1; i >= 0; i--) {
+                var e = r.event(i);
+                String patient = "";
+                if (e.visitId() > 0) {
+                    int p = r.visit(e.visitId()).patientId;
+                    patient = "P"+p+"  "+r.patient(p).name();
+                } else if (e.hospital()!=hospital) continue;
+                if (!(patient+" V"+e.visitId()+" "+e.detail()).toLowerCase().contains(q)) continue;
+                table.append(i+1,e.at().format(STAMP),"H0"+e.hospital(),e.visitId()==0?"—":"V"+e.visitId(),patient,e.detail());
+            }
+            table.finish(163,54,59,146,364);
+            hint.setText("Shared clinical history and local stock activity   •   Select an event for its full text");
+        } else {
+            Stage stage = tab == 1 ? Stage.EXAM : tab == 2 ? Stage.CARE : Stage.ABSENT;
+            table.begin("Visit","Patient","Department","Priority",tab==1 ? "Doctor" : "Status");
+            for (int i = r.visitCount(); i >= 1; i--) {
+                Visit v = r.visit(i);
+                if (v.hospital()!=hospital || v.stage()!=stage) continue;
+                String name = r.patient(v.patientId).name();
+                if (!matches(q,v,name)) continue;
+                String status = "Absent";
+                if (tab == 1) status = "Dr. " + c.network.doctorName(v.doctor());
+                if (tab == 2) {
+                    int bed = c.resources.bedOf(hospital,v.id);
+                    status = v.needsBed() ? (bed>0 ? "Bed "+bed : "Waiting for bed") : "No active bed";
+                    if (v.pending()) status += " / Rx pending";
+                }
+                table.append(i,"V"+i,name,DEPARTMENTS[v.department()-1],LEVELS[v.priority()-1],status);
+            }
+            table.finish(65,140,159,119,220);
+            hint.setText(table.getRowCount()+" visits   •   Select a row to continue");
+        }
+    }
+    private boolean matches(String q, Visit v, String name) {
+        return ("V"+v.id+" P"+v.patientId+" "+name).toLowerCase().contains(q);
+    }
+    private void choose() { JOptionPane.showMessageDialog(this,"Select a row first."); }
+    private Visit selected() {
+        int id = table.selectedId();
+        if (id < 1) { choose(); return null; }
+        return c.owned(hospital,id);
+    }
+    private interface Operation { String apply(Visit visit); }
+    private void selected(Operation op) {
+        Visit v = selected();
+        if (v!=null) execute(() -> op.apply(v));
+    }
+    private boolean confirm(String text) {
+        return JOptionPane.showConfirmDialog(this,text,"Confirm",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION;
+    }
+    private void transfer() {
+        Visit v = selected();
+        if (v!=null && confirm("Transfer V"+v.id+" to the nearest eligible hospital?"))
+            execute(() -> c.transfer(v));
+    }
+    private void cancel() {
+        Visit v = selected();
+        if (v!=null && confirm("Cancel visit V"+v.id+"?"))
+            execute(() -> { c.reception.cancel(v,c.time()); return ""; });
+    }
+    private void details() {
+        Visit v = selected();
+        if (v==null) return;
+        var p = c.reception.patient(v.patientId);
+        int bed = c.resources.bedOf(hospital,v.id);
+        String text = "P"+p.id()+"    "+p.name()+"    "+p.birth()+"\n"+p.phone()+"    "+p.address()+
+                "\nArrival: "+STAMP.format(v.arrival)+"\nSymptoms: "+v.symptoms;
+        if (v.disease()>0) text += "\n"+c.prescription(c.disease(v));
+        if (bed>0) text += "\nDue: "+STAMP.format(c.resources.dueAt(hospital,bed));
+        JTextArea view = new JTextArea(text,7,38);
+        view.setFont(font(15,false)); view.setEditable(false); view.setLineWrap(true); view.setWrapStyleWord(true);
+        JOptionPane.showMessageDialog(this,new JScrollPane(view),"Visit V"+v.id,JOptionPane.PLAIN_MESSAGE);
+    }
+    private void change() {
+        Visit v = selected();
+        if (v==null) return;
+        var combo = new JComboBox<>(LEVELS); combo.setSelectedIndex(v.priority()-1);
+        if (form(this,"Update priority","Level",combo))
+            execute(() -> { c.reception.change(v,combo.getSelectedIndex()+1,c.time()); return ""; });
+    }
+    private void departmentMove() {
+        Visit v = selected();
+        if (v==null) return;
+        var combo = new JComboBox<>(DEPARTMENTS); combo.setSelectedIndex(v.department()-1);
+        if (form(this,tab == 1 ? "Finish exam and refer" : "Correct department","Department",combo))
+            execute(() -> { c.moveDepartment(v,combo.getSelectedIndex()+1); return "Moved to " + combo.getSelectedItem(); });
+    }
+    private void finish() {
+        Visit v = selected();
+        if (v==null) return;
+        var choices = new JComboBox<String>();
+        var diagnoses = c.resources.diseases(v.department());
+        for (var d : diagnoses) choices.addItem(d.name()+(d.stayDays()==0?"   •   Outpatient":"   •   "+d.stayDays()+" days"));
+        if (!form(this,"Complete exam   /   V"+v.id,"Diagnosis",choices)) return;
+        int i = choices.getSelectedIndex();
+        if (confirm(c.prescription(diagnoses[i])+"\nConfirm this simulated exam and prescription?"))
+            execute(() -> c.finish(v,i));
+    }
+    private void register(int existing) {
+        var name = new JTextField();
+        var cccd = new JTextField();
+        var birth = new JTextField();
+        var gender = new JComboBox<>(new String[]{"Unspecified","Female","Male","Other"});
+        var phone = new JTextField();
+        var address = new JTextField();
+        var symptoms = new JTextField();
+        var unit = new JComboBox<>(DEPARTMENTS); unit.setSelectedIndex(dept()-1);
+        var priority = new JComboBox<>(LEVELS); priority.setSelectedIndex(4);
+        boolean ok = existing == 0 ? form(this,"New patient","Full name",name,"Birth (YYYY-MM-DD)",birth,
+                "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address,
+                "Symptoms",symptoms,"Department",unit,"Priority",priority)
+                : form(this,"Returning patient   /   "+c.reception.patient(existing).name(),
+                "Symptoms",symptoms,"Department",unit,"Priority",priority);
+        if (ok) execute(() -> {
+            int pid = existing > 0 ? existing : c.reception.create(name.getText(),cccd.getText(),
+                    LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
+                    phone.getText(),address.getText(),c.time().toLocalDate());
+            var visit = c.reception.register(pid,hospital,unit.getSelectedIndex()+1,
+                    priority.getSelectedIndex()+1,symptoms.getText(),c.time());
+            return "Registered P"+pid+"   /   V"+visit.id+" in "+unit.getSelectedItem();
+        });
+    }
+    private void stock() {
+        var drug = new JComboBox<String>();
+        for (int i = 1; i <= 30; i++) drug.addItem(c.resources.medicineName(i));
+        var qty = new JTextField();
+        var expiry = new JTextField(c.time().toLocalDate().plusYears(1).toString());
+        if (form(this,"Import medicine","Medicine",drug,"Quantity",qty,"Expiry (YYYY-MM-DD)",expiry))
+            execute(() -> {
+                LocalDate date = LocalDate.parse(expiry.getText().strip());
+                if (date.isBefore(c.time().toLocalDate())) throw new IllegalArgumentException("Expired medicine.");
+                int units = Integer.parseInt(qty.getText().strip());
+                c.resources.receive(hospital,drug.getSelectedIndex()+1,units,date);
+                c.reception.log(c.time(),hospital,0,"Imported "+drug.getSelectedItem()+" × "+units+" until "+date);
+                return "Inventory updated";
+            });
+    }
+}

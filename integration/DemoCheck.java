@@ -1,0 +1,186 @@
+package medicare.app;
+
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import javax.swing.JButton;
+import medicare.store.Database;
+import medicare.reception.Reception.Stage;
+
+public final class DemoCheck {
+    private static JButton button(java.awt.Container parent, String text) {
+        for (var child : parent.getComponents()) {
+            if (child instanceof JButton b && b.getText()!=null && b.getText().startsWith(text)) return b;
+            if (child instanceof java.awt.Container nested) {
+                JButton match = button(nested,text);
+                if (match!=null) return match;
+            }
+        }
+        return null;
+    }
+    private static void click(Desktop frame, String name) {
+        JButton target = button(frame.getContentPane(),name);
+        if (target==null) throw new AssertionError("Missing button " + name);
+        target.doClick();
+    }
+    private static <T> T find(java.awt.Container root, Class<T> type, int index) {
+        return find(root,type,new int[]{index});
+    }
+    private static <T> T find(java.awt.Container root, Class<T> type, int[] index) {
+        if (type.isInstance(root) && index[0]-- == 0) return type.cast(root);
+        for (var item : root.getComponents()) if (item instanceof java.awt.Container child) {
+            T result=find(child,type,index);
+            if (result!=null) return result;
+        }
+        return null;
+    }
+    private static void select(Desktop frame,int id) {
+        var table=find(frame,VisitTable.class,0);
+        for (int i=0;i<table.getRowCount();i++) if (table.getValueAt(i,0).equals("V"+id)) {
+            table.setRowSelectionInterval(i,i);
+            return;
+        }
+        throw new AssertionError("Missing V"+id);
+    }
+    private static int diagnosis,shiftDays;
+    private static Throwable modalFailure;
+    private static void respond(javax.swing.JDialog d, Clinic c) {
+        var pane=find(d,javax.swing.JOptionPane.class,0);
+        if (pane==null) return;
+        String name=d.getTitle();
+        if (name.equals("New patient")) {
+            find(d,javax.swing.JTextField.class,0).setText("Demo check");
+            find(d,javax.swing.JTextField.class,1).setText("2000-06-02");
+        } else if (name.equals("Import medicine")) {
+            find(d,javax.swing.JTextField.class,0).setText("7");
+        } else if (name.startsWith("Complete exam")) {
+            find(d,javax.swing.JComboBox.class,0).setSelectedIndex(diagnosis);
+        } else if (name.endsWith("refer") || name.equals("Correct department")) {
+            find(d,javax.swing.JComboBox.class,0).setSelectedIndex(1);
+        } else if (name.equals("Update priority")) {
+            find(d,javax.swing.JComboBox.class,0).setSelectedIndex(0);
+        } else if (name.equals("System clock")) {
+            find(d,javax.swing.JTextField.class,0).setText(c.time().plusDays(shiftDays)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")));
+            find(d,javax.swing.JCheckBox.class,0).setSelected(true);
+        }
+        pane.setValue(javax.swing.JOptionPane.OK_OPTION);
+        d.dispose();
+    }
+    private static void exercise(Desktop frame, Clinic c) {
+        // Only dismiss messages created in this isolated JVM, never OS dialogs.
+        var dismiss = new javax.swing.Timer(120,e -> {
+            for (var w : frame.getOwnedWindows())
+                if (w instanceof javax.swing.JDialog d && d.isVisible()) {
+                    try { respond(d,c); }
+                    catch(Throwable failure) { modalFailure=failure; d.dispose(); }
+                }
+        });
+        dismiss.start();
+        try {
+            click(frame,"Patient queue");
+            click(frame,"Call next");
+            click(frame,"Call next");
+            assert c.network.idleDoctors(1,1,c.time())==0;
+            click(frame,"Call next");
+            assert c.reception.room(1,1).next().id()==4;
+            click(frame,"Doctor aid");
+            assert c.owned(1,4).stage()==Stage.EXAM;
+            click(frame,"Examinations");
+            select(frame,4); click(frame,"Complete exam");
+            assert c.owned(1,4).pending();
+            click(frame,"Care"); select(frame,4); click(frame,"Retry & request");
+            assert c.owned(1,4).stage()==Stage.CLOSED;
+            assert c.resources.stock(2,1,c.time().toLocalDate())==42;
+            click(frame,"Examinations"); select(frame,5); click(frame,"Mark absent");
+            click(frame,"No-shows"); select(frame,5); click(frame,"Return to queue");
+            assert c.owned(1,5).stage()==Stage.WAITING;
+            click(frame,"Examinations"); select(frame,3);
+            diagnosis=2; click(frame,"Complete exam");
+            assert c.resources.freeBeds(1)==29;
+            click(frame,"Patient queue"); click(frame,"+  Register");
+            assert c.reception.visitCount()==6;
+            select(frame,6); click(frame,"Update");
+            assert c.reception.room(1,1).next().id()==6;
+            click(frame,"Call next"); click(frame,"Examinations");
+            select(frame,6); click(frame,"Refer to department");
+            assert c.reception.room(1,2).next().id()==6;
+            click(frame,"Patient queue"); select(frame,1); click(frame,"Move");
+            assert c.owned(1,1).department()==2;
+            select(frame,2); click(frame,"Cancel");
+            assert c.owned(1,2).stage()==Stage.CANCELLED;
+            select(frame,5); click(frame,"Transfer");
+            assert c.owned(2,5).stage()==Stage.WAITING;
+            click(frame,"Doctor network");
+            click(frame,"Beds & pharmacy");
+            click(frame,"+  Import");
+            assert c.resources.stock(1,1,c.time().toLocalDate())==7;
+            shiftDays=3;
+            click(frame,String.valueOf(c.time().getYear()));
+            assert c.clock.paused() && c.resources.freeBeds(1)==30;
+            assert modalFailure==null : modalFailure;
+            System.out.println("PASS Swing registration, priority, calls, borrowing, exam, medicine aid, no-show, referral, move, cancellation, transfer, import, clock and discharge");
+        } finally { dismiss.stop(); }
+    }
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("preview")) {
+            Session demo = new Session(null);
+            SwingUtilities.invokeAndWait(() -> {
+                var frame = new Desktop(demo,1,() -> {});
+                try {
+                    frame.setSize(1260,795);
+                    frame.setVisible(true);
+                    for (int id = 0; id < 8; id++) {
+                        frame.showPage(id);
+                        frame.validate();
+                        var pane = frame.getContentPane();
+                        BufferedImage image = new BufferedImage(pane.getWidth(),pane.getHeight(),1);
+                        var g = image.createGraphics();
+                        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                                java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                        pane.paint(g);
+                        g.dispose();
+                        ImageIO.write(image,"png",new File("build/page"+id+".png"));
+                    }
+                    exercise(frame,demo.clinic);
+                } catch (Exception e) { throw new RuntimeException(e); }
+                finally { frame.dispose(); }
+            });
+            return;
+        }
+        Path config = Path.of(".mysql-demo/check.local.properties");
+        char[] pass = "test-only".toCharArray();
+        try (var db = new Database(config)) {
+            if (db.setupRequired()) db.setup(new char[][] {pass,pass,pass,pass,pass});
+            assert db.authenticate(1,pass);
+            assert !db.authenticate(1,"incorrect".toCharArray());
+            Session s = new Session(db);
+            Clinic c = s.clinic;
+            if (c.reception.visit(3).stage()==Stage.WAITING) {
+                s.apply(() -> { c.adjust(c.time(),true); return c.call(1,1,false); });
+            }
+        }
+        try (var db = new Database(config)) {
+            Session fresh = new Session(db);
+            var c = fresh.clinic;
+            assert c.owned(1,3).stage()==Stage.EXAM;
+            assert c.network.idleDoctors(1,1,c.time())==1;
+            assert c.clock.paused();
+            assert c.resources.stock(1,1,c.time().toLocalDate())==12;
+            assert c.reception.eventCount()==6;
+            try (var other = new Database(config)) {
+                Session stale = new Session(other);
+                fresh.apply(() -> "");
+                try {
+                    stale.apply(() -> stale.clinic.call(1,1,false));
+                    throw new AssertionError("Lost update");
+                } catch (java.sql.SQLException expected) {
+                    assert stale.clinic.reception.visit(5).stage()==Stage.WAITING;
+                }
+            }
+        }
+        System.out.println("PASS MySQL staff setup, sign-in, rejection, checkpoint, reopen and stale writer rollback");
+    }
+}
