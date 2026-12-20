@@ -187,11 +187,7 @@ public final class DemoCheck {
             return;
         }
         Path config = Path.of(".mysql-demo/check.local.properties");
-        char[] pass = "test-only".toCharArray();
         try (var db = new Database(config)) {
-            if (db.setupRequired()) db.setup(new char[][] {pass,pass,pass,pass,pass});
-            assert db.authenticate(1,pass);
-            assert !db.authenticate(1,"incorrect".toCharArray());
             Session s = new Session(db);
             Clinic c = s.clinic;
             if (c.reception.visit(3).stage()==Stage.WAITING) {
@@ -217,6 +213,6 @@ public final class DemoCheck {
                 }
             }
         }
-        System.out.println("PASS MySQL staff setup, sign-in, rejection, checkpoint, reopen and stale writer rollback");
+        System.out.println("PASS MySQL checkpoint, reopen and stale writer rollback");
     }
 }

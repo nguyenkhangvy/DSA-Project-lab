@@ -6,7 +6,7 @@ Java 17, Swing, MySQL and handwritten data structures. Synthetic classroom data 
 
 1. Open the repository root in VS Code. Put JDK 17 and MySQL Server 8.4 tools (mysqld.exe, mysql.exe, mysqladmin.exe) on PATH. Place MySQL Connector/J in lib/ as mysql-connector-j-9.7.0.jar. Create the lib directory if needed. The driver is ignored by Git.
 2. Double-click **Start.bat**. The launcher compiles src/, opens a private MySQL instance on 127.0.0.1 port 33317 and shuts it down after the Java app exits. Keep the launcher window open. Close the Swing window normally. Do not start two copies.
-3. On the first launch set a password of at least six characters for each of the five demo hospital accounts. Use demo-only passwords. Select Central and sign in. Use Sign out to switch hospitals. The production demo begins with five fictional waiting patients, 150 doctors, 150 beds and stock for the FEFO scenarios.
+3. Select Central and click OK. Use Switch hospital to change sites. No staff password is required. The production demo begins with five fictional waiting patients, 150 doctors, 150 beds and stock for the FEFO scenarios.
 4. Use Start.bat for the integrated application. Running Main from the editor alone does not start the private MySQL process.
 
 The launch script uses .mysql-demo/ only. It leaves Windows service MySQL80 and its databases untouched. This directory contains local credentials and data. Do not copy it into a submission or put it in Git. If the console was closed abruptly, check for an existing instance on port 33317 before retrying. Stop only the private instance using mysqladmin.exe with its .mysql-demo/admin.cnf defaults file. Do not terminate the system service.
@@ -34,11 +34,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\Bench.ps1
 
 - Test.bat runs all main-based assertions, including cross-module cases. core, network and resources can also run independently.
 - See [workflow checks and reproduced bugs](docs/benchmarks/Workflow-QA.md) for the diagnosis matrix, mixed sequences, transfer and recovery tests.
-- Verify checks login, recovery and stale-write protection against medicare_check on the private server. The app uses medicare_demo. Preview renders all eight pages using synthetic in-memory data to build/page0.png through build/page7.png.
+- Verify checks recovery and stale-write protection against medicare_check on the private server. The app uses medicare_demo. Preview renders all eight pages using synthetic in-memory data to build/page0.png through build/page7.png.
 - Benchmark outputs and caveats are in [docs/benchmarks](docs/benchmarks/README.md). The tests and benchmarks are separate from the GUI.
 
 ## Implementation boundaries
 
-See [requirements](PROJECT_SPECIFICATION.md), [API contracts](ARCHITECTURE.md). src/medicare/app/Clinic.java coordinates services. Session saves one versioned snapshot and appended activity rows in a MySQL transaction. The SQL schema lives in sql/schema.sql. Staff passwords are salted PBKDF2 hashes. Mutable entities are stored in the checkpoint, so individual patient tables are not queryable. Checkpoint cost grows with total saved data. SQL does not choose priorities or routes.
+See [requirements](PROJECT_SPECIFICATION.md), [API contracts](ARCHITECTURE.md). src/medicare/app/Clinic.java coordinates services. Session saves one versioned snapshot and appended activity rows in a MySQL transaction. The SQL schema lives in sql/schema.sql. Mutable entities are stored in the checkpoint, so individual patient tables are not queryable. Checkpoint cost grows with total saved data. SQL does not choose priorities or routes.
 
 This is a single-PC course demo. Writes are synchronous on Swing's event thread. Large checkpoints can make the interface pause. Test algorithms separately from UI latency. Do not enter real health records.

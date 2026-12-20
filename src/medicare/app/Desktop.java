@@ -26,7 +26,7 @@ final class Desktop extends JFrame {
     private final Session session;
     private final Clinic c;
     private final int hospital;
-    private final Runnable logout;
+    private final Runnable switchHospital;
     private final Timer tick;
     private final JPanel page = box(new BorderLayout(0,16));
     private final JButton[] links = new JButton[PAGES.length];
@@ -44,12 +44,12 @@ final class Desktop extends JFrame {
     private boolean busy;
     private LocalDateTime earliestDischarge;
 
-    Desktop(Session session, int hospital, Runnable logout) {
+    Desktop(Session session, int hospital, Runnable switchHospital) {
         super("MediCare    /    " + HOSPITALS[hospital-1] + " Hospital");
         this.session = session;
         this.c = session.clinic;
         this.hospital = hospital;
-        this.logout = logout;
+        this.switchHospital = switchHospital;
         network = new NetworkPanel(c.network);
         resources = new ResourcesPanel(c.resources);
         Style.inventory(resources);
@@ -102,8 +102,8 @@ final class Desktop extends JFrame {
             b.setHorizontalAlignment(SwingConstants.LEFT); links[i] = b; nav.add(b);
         }
         side.add(nav,BorderLayout.NORTH);
-        side.add(button("Sign out",new Color(0x1D4477),WHITE,() -> {
-            dispose(); SwingUtilities.invokeLater(logout);
+        side.add(button("Switch hospital",new Color(0x1D4477),WHITE,() -> {
+            dispose(); SwingUtilities.invokeLater(switchHospital);
         }),BorderLayout.SOUTH);
         return side;
     }

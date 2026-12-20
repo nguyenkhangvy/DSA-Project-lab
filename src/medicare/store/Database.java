@@ -4,13 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.sql.*;
 import java.util.Properties;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 import medicare.reception.Reception;
 
 /** One writer, one versioned checkpoint and its append-only human-readable activity log. */
@@ -29,44 +24,6 @@ public final class Database implements AutoCloseable {
         } catch (SQLException e) {
             db.close();
             throw e;
-        }
-    }
-
-    private static byte[] hash(char[] password, byte[] salt) throws GeneralSecurityException {
-        PBEKeySpec spec = new PBEKeySpec(password, salt, 600000, 256);
-        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); }
-        finally { spec.clearPassword(); }
-    }
-    public boolean setupRequired() throws SQLException {
-        try (Statement s = db.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM staff")) {
-            r.next();
-            return r.getInt(1) == 0;
-        }
-    }
-    public void setup(char[][] passwords) throws Exception {
-        if (!setupRequired()) throw new SQLException("Accounts already exist.");
-        SecureRandom rng = new SecureRandom();
-        db.setAutoCommit(false);
-        try (var insert = db.prepareStatement("INSERT INTO staff VALUES (?,?,?)")) {
-            for (int i = 0; i < 5; i++) {
-                byte[] salt = new byte[16];
-                rng.nextBytes(salt);
-                if (passwords[i].length < 6) throw new IllegalArgumentException("Use at least 6 characters per password.");
-                insert.setInt(1, i + 1);
-                insert.setBytes(2, salt);
-                insert.setBytes(3, hash(passwords[i], salt));
-                insert.executeUpdate();
-            }
-            db.commit();
-        } catch (Exception e) { db.rollback(); throw e; }
-        finally { db.setAutoCommit(true); }
-    }
-    public boolean authenticate(int hospital, char[] password) throws Exception {
-        try (var st = db.prepareStatement("SELECT salt,password_hash FROM staff WHERE hospital_id=?")) {
-            st.setInt(1, hospital);
-            try (var rs = st.executeQuery()) {
-                return rs.next() && MessageDigest.isEqual(rs.getBytes(2), hash(password,rs.getBytes(1)));
-            }
         }
     }
 

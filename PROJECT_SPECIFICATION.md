@@ -1,6 +1,6 @@
 # MediCare | agreed project scope
 
-A single operator uses the same PC and MySQL database to switch between five hospital accounts. The program demonstrates scheduling on synthetic data. Registration, call and finish are manual. Fees are assumed paid. No appointments. A login fixes the active hospital. Cross-hospital actions are limited to transfers and aid. The network shares patient identity and history.
+A single operator uses the same PC and MySQL database to switch between five hospitals. The program demonstrates scheduling on synthetic data. Registration, call and finish are manual. Fees are assumed paid. No appointments. The hospital selector sets the active hospital. Cross-hospital actions are limited to transfers and aid. The network shares patient identity and history.
 
 ## Fixed fixtures
 
@@ -42,7 +42,7 @@ Use local calendar dates, expiry usable through the printed date. Forbid moving 
 2. Show shortest H01 → H02 → H03 = 7 km over direct 9 km. Reject a donor with one idle doctor. Borrow from an eligible donor, complete one case and verify return. Repeat with no eligible donor.
 3. Need 20 units, local stock 12. Request 8 from a single donor. Verify conservation and expiry order. Reject expired stock. Retry a pending order without double debit.
 4. Fill 30 beds, queue two patients and jump across discharge and shift boundaries. Verify bed reuse, timestamps and no future discharge skipped.
-5. Restart, log into another hospital and verify history, stock, assignments, queues and hospital isolation. Validate passwords and avoid displaying any secrets.
+5. Restart, select another hospital and verify history, stock, assignments, queues and hospital isolation.
 
 ## Submission
 

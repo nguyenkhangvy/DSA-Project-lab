@@ -1,9 +1,3 @@
-CREATE TABLE IF NOT EXISTS staff (
-  hospital_id TINYINT PRIMARY KEY,
-  salt BINARY(16) NOT NULL,
-  password_hash BINARY(32) NOT NULL
-) ENGINE=InnoDB;
-
 CREATE TABLE IF NOT EXISTS app_checkpoint (
   id TINYINT PRIMARY KEY,
   revision BIGINT NOT NULL,
