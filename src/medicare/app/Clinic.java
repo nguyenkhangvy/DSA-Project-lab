@@ -94,7 +94,7 @@ public final class Clinic {
             mask[doctor.homeHospital()] = true;
             text += "   •   Doctor aid via " + route(network.nearest(h,mask));
             reception.log(now,h,v.id,text);
-            reception.log(now,doctor.homeHospital(),v.id,"Doctor #" + v.doctor() + " sent to H0" + h);
+            reception.log(now,doctor.homeHospital(),0,"Doctor #" + v.doctor() + " sent to H0" + h);
         }
         return text;
     }
@@ -102,7 +102,7 @@ public final class Clinic {
         var doctor = network.assignmentOf(v.doctor());
         network.release(v.doctor(),completed,now);
         if (doctor.homeHospital() != v.hospital())
-            reception.log(now,doctor.homeHospital(),v.id,"Doctor #" + v.doctor() + " returned");
+            reception.log(now,doctor.homeHospital(),0,"Doctor #" + v.doctor() + " returned");
     }
     public void absent(Visit v) {
         v = current(v);
@@ -201,7 +201,7 @@ public final class Clinic {
             String note = "Medicine aid   " + resources.medicineName(m) + " × " + required[m] +
                     "   from H0" + from + " to H0" + h + "   search route " + route(donors[m]);
             reception.log(now,h,v.id,note);
-            reception.log(now,from,v.id,note);
+            reception.log(now,from,0,note);
         }
         require(resources.dispense(h,items,day),"Unable to fill prescription.");
         reception.dispensed(v,now);

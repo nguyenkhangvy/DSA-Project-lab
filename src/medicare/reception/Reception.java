@@ -96,6 +96,16 @@ public final class Reception {
         return p.id();
     }
 
+    /** Link an existing identity only after matching all three supplied fields. */
+    public int identifyOrCreate(String name,String cccd,LocalDate birth,String gender,
+                                String phone,String address,LocalDate today) {
+        Patient match=byCccd(cccd);
+        if (match==null) return create(name,cccd,birth,gender,phone,address,today);
+        require(match.birth.equals(birth) && match.name.equalsIgnoreCase(name.strip()),
+                "Check the CCCD, full name and birth date.");
+        return match.id;
+    }
+
     public int createTemporary() {
         int id = people.size()+1;
         addPatient(new Patient(id,"Unknown Patient #"+id,"",null,"Unknown","",""));
@@ -150,7 +160,7 @@ public final class Reception {
         if (!cccd.isEmpty()) {
             Patient existing = citizens.get(Long.parseLong(cccd));
             if (existing != null && existing.id()!=id)
-                throw new IllegalArgumentException("CCCD already belongs to P" + existing.id());
+                throw new IllegalArgumentException("CCCD already in use.");
         }
         require("Male".equals(gender) || "Female".equals(gender) || "Unknown".equals(gender),
                 "Choose Male, Female or Unknown.");

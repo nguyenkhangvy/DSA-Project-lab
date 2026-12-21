@@ -15,6 +15,14 @@ public final class Session {
         } else clinic.restore(state);
     }
     public interface Command { String run(); }
+    HospitalRecords records(int hospital) {
+        try {
+            return new HospitalRecords(hospital, db==null ? new boolean[0] :
+                    db.localEvents(hospital,clinic.reception.eventCount()));
+        } catch (java.sql.SQLException ex) {
+            throw new IllegalStateException("Could not load hospital records.",ex);
+        }
+    }
     private void save() throws Exception {
         if (db != null) db.commit(clinic.snapshot(),clinic.reception);
     }

@@ -22,6 +22,13 @@ Choose Male, Female or Unknown at registration. Unknown is the default and repla
 3. For an existing patient without a CCCD, select the temporary row and use **Merge records**. Choose the existing patient and check the identity before confirming. Cancel leaves both records intact.
 4. A confirmed merge keeps the existing profile, moves all visits and retires the temporary ID. It preserves queue position, assignments, pending medicine, beds and event history. Merging is blocked if both patients have active visits. There is no undo.
 
+## Hospital visibility
+
+- A site lists people registered there or received by transfer. After a transfer both sites retain their own events. The receiving team can see the current visit, including symptoms and outstanding care. The receiving site cannot browse activity recorded by the sending site.
+- Doctor and medicine donors see their own aid events without patient names or visit IDs. The network view still shows idle counts and distances.
+- For a first visit at another site, use New patient. Matching CCCD, name and birth date reuse an identity without importing past activity. The existing profile is retained. Contact changes in Edit patient apply to that identity wherever it has been seen. Merge choices are local.
+- MySQL selects event IDs by hospital when a site opens. New activity is checked by hospital in memory. The global checkpoint is still needed for transfers, one active visit per patient and the shared clock. Anyone using this classroom demo can switch hospitals. This is display filtering, not database access control.
+
 ## Demo walk-through
 
 - Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Change Department corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.
@@ -29,7 +36,7 @@ Choose Male, Female or Unknown at registration. Unknown is the default and repla
 - In Examinations select a visit and Complete exam → Grey Mist Fever. Central initially holds 12 Febrinol units and this fictional prescription needs 20. In Care click Retry & request medicine. Riverside supplies exactly 8 on a fresh demo. Check Activity history. A borrowed doctor returns on exam completion.
 - Use Mark absent and No-shows → Return to queue. Refer to department completes the current segment and starts a fresh queue time. Transfer Hospital sends a waiting visit to the nearest eligible hospital.
 - Complete an exam with Hollow Stomach Disorder for a two-day admission. Inspect Beds & pharmacy. Edit time directly in the top bar, advance three days, check the freed bed and discharge record. Set Pause to freeze a scenario. The clock cannot rewind over processed activity. It never changes Windows time.
-- Close and reopen with Start.bat. Patient identities and history are shared. Queues, local inventory, beds and doctors are scoped by the signed-in hospital.
+- Close and reopen with Start.bat. Patient records and Activity history are scoped to the selected hospital. Queues, inventory and 30 beds per hospital are separate. Departments within one hospital share its beds.
 
 ## Checks
 

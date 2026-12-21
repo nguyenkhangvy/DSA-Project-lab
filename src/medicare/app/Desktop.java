@@ -36,6 +36,7 @@ final class Desktop extends JFrame {
     private final JComboBox<String> department = new JComboBox<>(DEPARTMENTS);
     private final JComboBox<String> level = new JComboBox<>();
     private final VisitTable table = new VisitTable();
+    private final HospitalRecords records;
     private final JTextField search = new JTextField(16);
     private final NetworkPanel network;
     private final ResourcesPanel resources;
@@ -49,6 +50,7 @@ final class Desktop extends JFrame {
         this.session = session;
         this.c = session.clinic;
         this.hospital = hospital;
+        records = session.records(hospital);
         this.switchHospital = switchHospital;
         network = new NetworkPanel(c.network);
         resources = new ResourcesPanel(c.resources);
@@ -238,8 +240,9 @@ final class Desktop extends JFrame {
                 if (table.selectedId() > 0) register(table.selectedId()); else choose();
             })));
             case 7 -> bar.add(secondary("Read full event",() -> {
-                if (table.selectedId() < 1) choose();
-                else JOptionPane.showMessageDialog(this,c.reception.event(table.selectedId()-1).detail());
+                int index=table.selectedId()-1;
+                if (index<0 || !records.includes(c.reception,index)) choose();
+                else JOptionPane.showMessageDialog(this,c.reception.event(index).detail());
             }),BorderLayout.WEST);
         }
         return bar;
@@ -284,30 +287,34 @@ final class Desktop extends JFrame {
                     r.patient(r.visit(room.next().id()).patientId()).name()));
         } else if (tab == 4) {
             table.begin("ID","Patient","Birth date","Gender","Phone","CCCD");
+            boolean[] local=records.patients(r);
             for (int i = r.lastPatientId(); i > 0; i--) {
-                if (!r.hasPatient(i)) continue;
+                if (!local[i] || !r.hasPatient(i)) continue;
                 var p = r.patient(i);
                 if (("P"+i+" "+p.name()+" "+p.cccd()+" "+p.phone()).toLowerCase().contains(q))
                     table.append(i,"P"+i,p.name(),p.birthText(),p.gender(),p.phone(),p.cccd());
             }
             table.finish(65,162,99,104,111,135);
-            hint.setText("Select an unidentified patient to merge with an existing record.");
+            hint.setText(HOSPITALS[hospital-1]+" patients only    •    Select an unidentified patient to merge records.");
         } else if (tab == 7) {
             table.begin("Time","Site","Visit","Patient","Event");
             String patientKey = q.strip().matches("p[0-9]+") ? q.strip() : null;
             for (int i = r.eventCount()-1; i >= 0; i--) {
+                if (!records.includes(r,i)) continue;
                 var e = r.event(i);
+                int visitId=records.visitId(e);
                 String patient = "";
-                if (e.visitId() > 0) {
-                    int p = r.visit(e.visitId()).patientId();
+                if (visitId > 0) {
+                    int p = r.visit(visitId).patientId();
                     if (patientKey != null && !patientKey.equals("p"+p)) continue;
                     patient = "P"+p+"  "+r.patient(p).name();
-                } else if (patientKey != null || e.hospital()!=hospital) continue;
-                if (patientKey == null && !(patient+" V"+e.visitId()+" "+e.detail()).toLowerCase().contains(q)) continue;
-                table.append(i+1,e.at().format(STAMP),"H0"+e.hospital(),e.visitId()==0?"—":"V"+e.visitId(),patient,e.detail());
+                } else if (patientKey != null) continue;
+                String visitLabel=visitId==0?"—":"V"+visitId;
+                if (patientKey == null && !(patient+" "+visitLabel+" "+e.detail()).toLowerCase().contains(q)) continue;
+                table.append(i+1,e.at().format(STAMP),"H0"+hospital,visitLabel,patient,e.detail());
             }
             table.finish(163,54,59,146,364);
-            hint.setText("Shared clinical history and local stock activity   •   Select an event for its full text");
+            hint.setText(HOSPITALS[hospital-1]+" activity only   •   Select an event for its full text");
         } else {
             Stage stage = tab == 1 ? Stage.EXAM : tab == 2 ? Stage.CARE : Stage.ABSENT;
             table.begin("Visit","Patient","Department","Priority",tab==1 ? "Doctor" : "Status");
@@ -404,8 +411,9 @@ final class Desktop extends JFrame {
         }
         var choices = new JComboBox<String>();
         int[] ids = new int[r.patientCount()];
+        boolean[] local=records.patients(r);
         for (int i=1;i<=r.lastPatientId();i++) {
-            if (!r.hasPatient(i) || r.patient(i).temporary()) continue;
+            if (!local[i] || !r.hasPatient(i) || r.patient(i).temporary()) continue;
             var p = r.patient(i);
             ids[choices.getItemCount()] = i;
             choices.addItem("P"+i+"   "+p.name()+"   "+p.birthText());
@@ -421,6 +429,11 @@ final class Desktop extends JFrame {
         }
     }
     private void confirmMerge(int source,int target) {
+        var local=records.patients(c.reception);
+        if (!local[source] || !local[target]) {
+            JOptionPane.showMessageDialog(this,"Only records at this hospital can be merged.");
+            return;
+        }
         var p=c.reception.patient(target);
         String message="Move all visits from "+c.reception.patient(source).name()+" to:\n"
                 +"P"+target+"   "+p.name()+"   DOB "+p.birthText()+"\nCCCD: "
@@ -484,7 +497,7 @@ final class Desktop extends JFrame {
                 "Symptoms",symptoms,"Department",unit,"Priority",priority);
         if (ok) execute(() -> {
             int pid = existing > 0 ? existing : unknown.isSelected() ? c.reception.createTemporary()
-                    : c.reception.create(name.getText(),cccd.getText(),
+                    : c.reception.identifyOrCreate(name.getText(),cccd.getText(),
                     LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
                     phone.getText(),address.getText(),c.time().toLocalDate());
             var visit = c.reception.register(pid,hospital,unit.getSelectedIndex()+1,

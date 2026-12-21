@@ -1,6 +1,6 @@
 # MediCare | agreed project scope
 
-A single operator uses the same PC and MySQL database to switch between five hospitals. The program demonstrates scheduling on synthetic data. Registration, call and finish are manual. Fees are assumed paid. No appointments. The hospital selector sets the active hospital. Cross-hospital actions are limited to transfers and aid. The network shares patient identity and history.
+A single operator uses the same PC and MySQL database to switch between five hospitals. The program demonstrates scheduling on synthetic data. Registration, call and finish are manual. Fees are assumed paid. No appointments. The hospital selector sets the active hospital. Cross-hospital actions are limited to transfers and aid. Patient identity is reused across visits. A hospital lists only patients it has received and only its own activity. Transfers share the active visit. Aid alone never adds a patient to the donor directory.
 
 ## Fixed fixtures
 

@@ -258,6 +258,27 @@ public final class DemoCheck {
                         assert b.getVisibleRect().equals(new java.awt.Rectangle(b.getSize())) : label;
                     }
                     exercise(frame,demo.clinic);
+                    for (int site=2;site<=5;site++) {
+                        var other=new Desktop(demo,site,()->{});
+                        try {
+                            other.showPage(4);
+                            var rows=find(other,VisitTable.class,0);
+                            assert rows.getRowCount()==(site==2 ? 1 : 0);
+                            if (site==2) assert rows.getValueAt(0,0).equals("P5");
+                            other.showPage(7);
+                            boolean transfer=false;
+                            for (int i=0;i<rows.getRowCount();i++) {
+                                assert rows.getValueAt(i,1).equals("H0"+site);
+                                String patient=rows.getValueAt(i,3).toString();
+                                assert patient.isEmpty() || (site==2 && patient.startsWith("P5 "));
+                                if (!patient.isEmpty()) transfer=true;
+                            }
+                            assert transfer==(site==2);
+                            find(other,javax.swing.JTextField.class,0).setText("P4");
+                            assert rows.getRowCount()==0;
+                        } finally { other.dispose(); }
+                    }
+                    System.out.println("PASS Swing hospital directories, transfers, donor privacy and history search");
                 } catch (Exception e) { throw new RuntimeException(e); }
                 finally { frame.dispose(); }
             });
@@ -279,6 +300,11 @@ public final class DemoCheck {
             assert c.clock.paused();
             assert c.resources.stock(1,1,c.time().toLocalDate())==12;
             assert c.reception.eventCount()==6;
+            boolean[] central=db.localEvents(1,6), riverside=db.localEvents(2,6);
+            for (int i=0;i<6;i++) assert central[i] && !riverside[i];
+            assert fresh.records(1).patients(c.reception)[3];
+            assert !fresh.records(2).patients(c.reception)[3];
+            System.out.println("PASS MySQL hospital filters after reload");
             try (var other = new Database(config)) {
                 Session stale = new Session(other);
                 fresh.apply(() -> "");

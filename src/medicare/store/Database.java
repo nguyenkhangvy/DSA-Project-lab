@@ -37,6 +37,19 @@ public final class Database implements AutoCloseable {
         }
     }
 
+    /** Event IDs are one-based positions in the append-only checkpoint log. */
+    public boolean[] localEvents(int hospital, int size) throws SQLException {
+        boolean[] local = new boolean[size];
+        try (var q = db.prepareStatement("SELECT event_id FROM activity WHERE hospital_id = ? AND event_id <= ?")) {
+            q.setInt(1,hospital);
+            q.setInt(2,size);
+            try (var rows = q.executeQuery()) {
+                while (rows.next()) local[rows.getInt(1)-1] = true;
+            }
+        }
+        return local;
+    }
+
     public void commit(byte[] snapshot, Reception reception) throws SQLException {
         String query = revision == 0 ? "INSERT INTO app_checkpoint(payload,id,revision) VALUES (?,1,1)"
                 : "UPDATE app_checkpoint SET payload=?, revision=revision+1 WHERE id=1 AND revision=?";
