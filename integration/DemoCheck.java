@@ -84,6 +84,12 @@ public final class DemoCheck {
             find(d,javax.swing.JTextField.class,1).setText(birth);
             find(d,javax.swing.JTextField.class,5).setText("Đau đầu, chóng mặt");
             if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
+        } else if (name.startsWith("Edit patient") && name.endsWith("V6")) {
+            var symptoms=find(d,javax.swing.JTextField.class,5);
+            assert symptoms.getText().equals("Đau đầu, chóng mặt");
+            symptoms.setText("Corrected symptoms");
+            find(d,javax.swing.JTextField.class,0).setText("Corrected name");
+            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
         } else if (name.startsWith("Edit patient")) {
             var gender=find(d,javax.swing.JComboBox.class,0);
             assert "Unknown".equals(gender.getSelectedItem());
@@ -99,6 +105,7 @@ public final class DemoCheck {
         } else if (name.startsWith("Complete exam")) {
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(diagnosis);
         } else if (name.endsWith("refer") || name.equals("Correct department")) {
+            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(1);
         } else if (name.equals("Update priority")) {
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(0);
@@ -153,16 +160,31 @@ public final class DemoCheck {
             assert c.resources.freeBeds(1)==29;
             click(frame,"Patient queue"); search.setText("P1"); select(frame,1); click(frame,"+  Register");
             assert c.reception.visitCount()==6;
-            assert c.owned(1,6).symptoms.equals("Đau đầu, chóng mặt");
+            assert c.owned(1,6).symptoms().equals("Đau đầu, chóng mặt");
             click(frame,"Details");
             assert details!=null && details.startsWith("Visit V6 ") && details.contains("Symptoms: Đau đầu, chóng mặt") : details;
             System.out.println("PASS Details shows newly registered symptoms despite previous selection");
-            click(frame,"Update");
+            var before=c.reception.room(1,1).find(6);
+            cancelForm=true; click(frame,"Edit Patient"); cancelForm=false;
+            assert c.reception.patient(6).name().equals("Demo check");
+            click(frame,"Edit Patient"); click(frame,"Details");
+            assert details.contains("Corrected name") && details.contains("Corrected symptoms");
+            assert before.equals(c.reception.room(1,1).find(6));
+            click(frame,"Change Priority");
             assert c.reception.room(1,1).next().id()==6;
             click(frame,"Call next"); click(frame,"Examinations");
-            select(frame,6); click(frame,"Refer to department");
+            select(frame,6);
+            cancelForm=true; click(frame,"Refer to department"); cancelForm=false;
+            assert c.owned(1,6).stage()==Stage.EXAM;
+            click(frame,"Refer to department");
             assert c.reception.room(1,2).next().id()==6;
-            click(frame,"Patient queue"); select(frame,1); click(frame,"Change Department");
+            assert find(frame,VisitTable.class,0).selectedId()==6;
+            assert button(frame.getContentPane(),"Call next")!=null;
+            click(frame,"Details");
+            assert details.contains("Corrected symptoms");
+            System.out.println("PASS Queue edits, cancellation and automatic referral navigation");
+            find(frame,javax.swing.JComboBox.class,0).setSelectedIndex(0);
+            select(frame,1); click(frame,"Change Department");
             assert c.owned(1,1).department()==2;
             select(frame,2); click(frame,"Cancel");
             assert c.owned(1,2).stage()==Stage.CANCELLED;
@@ -253,7 +275,7 @@ public final class DemoCheck {
                     frame.setSize(1040,620);
                     frame.showPage(0);
                     frame.validate();
-                    for (String label : new String[]{"Change Department","Transfer Hospital","Cancel","Call next"}) {
+                    for (String label : new String[]{"Edit Patient","Change Priority","Change Department","Transfer Hospital","Cancel","Call next"}) {
                         JButton b=button(frame.getContentPane(),label);
                         assert b.getVisibleRect().equals(new java.awt.Rectangle(b.getSize())) : label;
                     }

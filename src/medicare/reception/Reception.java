@@ -23,7 +23,8 @@ public final class Reception {
         public final int id;
         private int patientId;
         public int patientId() { return patientId; }
-        public final String symptoms;
+        private String symptoms;
+        public String symptoms() { return symptoms; }
         public final LocalDateTime arrival;
         private int hospital, department, priority, doctor, disease;
         private Stage stage = Stage.WAITING;
@@ -192,6 +193,15 @@ public final class Reception {
         return v;
     }
 
+    public void correctSymptoms(Visit v, String symptoms, LocalDateTime now) {
+        requireLive(v);
+        require(v.stage==Stage.WAITING,"Select a waiting visit.");
+        require(symptoms.length()<=500,"Use at most 500 characters for symptoms.");
+        if (!v.symptoms.equals(symptoms)) {
+            v.symptoms=symptoms;
+            note(v,now,"Symptoms corrected: "+symptoms);
+        }
+    }
     public void change(Visit v, int priority, LocalDateTime now) {
         requireLive(v);
         room(v).changeLevel(v.id, priority, now, ++sequence);

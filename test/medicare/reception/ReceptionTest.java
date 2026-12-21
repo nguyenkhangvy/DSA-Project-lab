@@ -25,10 +25,14 @@ public class ReceptionTest {
         int p = r.create("Nguyễn An", "000000000012", birth, "Female", "", "", t.toLocalDate());
         rejected(() -> r.create("B", "000000000012", birth, "Female", "", "", t.toLocalDate()));
         var v = r.register(p, 1, 1, 3, "Example", t);
+        rejected(() -> r.correctSymptoms(v,"x".repeat(501),t));
+        assert v.symptoms().equals("Example");
+        r.correctSymptoms(v,"Corrected",t);
         rejected(() -> r.register(p, 2, 1, 1, "", t));
         r.move(v, 1, 2, t.plusMinutes(1));
         assert r.room(1, 2).next().joined().equals(t);
         r.call(v, 12, t.plusMinutes(2));
+        rejected(() -> r.correctSymptoms(v,"Too late",t.plusMinutes(2)));
         r.absent(v, t.plusMinutes(3));
         r.rejoin(v, t.plusMinutes(4));
         assert r.room(1, 2).next().joined().equals(t.plusMinutes(4));
@@ -40,6 +44,7 @@ public class ReceptionTest {
         assert restored.patient(p).name().equals("Nguyễn An");
         assert restored.room(1, 3).next().joined().equals(t.plusMinutes(9));
         assert restored.visit(1).arrival.equals(t);
+        assert restored.visit(1).symptoms().equals("Corrected");
         assert r.eventCount() == restored.eventCount();
         r.call(v, 15, t.plusMinutes(10));
         r.finish(v, 11, "Synthetic", true, t.plusMinutes(12));
