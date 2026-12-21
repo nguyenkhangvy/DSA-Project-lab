@@ -81,6 +81,22 @@ public final class Reception {
 
     public int create(String name, String cccd, LocalDate birth, String gender, String phone,
                       String address, LocalDate today) {
+        Patient p = validated(people.size()+1,name,cccd,birth,gender,phone,address,today);
+        addPatient(p);
+        return p.id();
+    }
+
+    public void updatePatient(int id, String name, String cccd, LocalDate birth, String gender,
+                              String phone, String address, LocalDate today) {
+        Patient old = patient(id);
+        Patient next = validated(id,name,cccd,birth,gender,phone,address,today);
+        if (!old.cccd.isEmpty()) citizens.remove(Long.parseLong(old.cccd));
+        people.set(id-1,next);
+        if (!next.cccd.isEmpty()) citizens.put(Long.parseLong(next.cccd),next);
+    }
+
+    private Patient validated(int id, String name, String cccd, LocalDate birth, String gender,
+                              String phone, String address, LocalDate today) {
         name = name.strip();
         cccd = cccd.strip();
         require(!name.isEmpty() && name.length() <= 120, "Enter a name (up to 120 characters).");
@@ -88,11 +104,12 @@ public final class Reception {
         require(cccd.isEmpty() || cccd.matches("[0-9]{12}"), "CCCD must be blank or 12 digits.");
         if (!cccd.isEmpty()) {
             Patient existing = citizens.get(Long.parseLong(cccd));
-            if (existing != null) throw new IllegalArgumentException("Use existing patient P" + existing.id());
+            if (existing != null && existing.id()!=id)
+                throw new IllegalArgumentException("CCCD already belongs to P" + existing.id());
         }
-        Patient p = new Patient(people.size() + 1, name, cccd, birth, gender, phone, address);
-        addPatient(p);
-        return p.id();
+        require("Male".equals(gender) || "Female".equals(gender) || "Unknown".equals(gender),
+                "Choose Male, Female or Unknown.");
+        return new Patient(id,name,cccd,birth,gender,phone,address);
     }
     private void addPatient(Patient p) {
         people.add(p);
@@ -257,8 +274,14 @@ public final class Reception {
         if (r.sequence < 0) throw new IOException("Invalid queue sequence");
         int count = readCount(in);
         for (int i = 1; i <= count; i++) {
-            var p = new Patient(i, in.readUTF(), in.readUTF(), LocalDate.parse(in.readUTF()),
-                    in.readUTF(), in.readUTF(), in.readUTF());
+            String name = in.readUTF(), cccd = in.readUTF();
+            LocalDate birth = LocalDate.parse(in.readUTF());
+            String gender = switch (in.readUTF()) {
+                case "Male", "M" -> "Male";
+                case "Female", "F" -> "Female";
+                default -> "Unknown";
+            };
+            var p = new Patient(i,name,cccd,birth,gender,in.readUTF(),in.readUTF());
             if (!p.cccd.isEmpty() && (!p.cccd.matches("[0-9]{12}") || r.citizens.get(Long.parseLong(p.cccd))!=null))
                 throw new IOException("Invalid or duplicate patient identifier");
             r.addPatient(p);

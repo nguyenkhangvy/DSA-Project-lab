@@ -9,7 +9,7 @@ public final class CascadeTest {
         c.adjust(t,true);
         for (int i = 1; i <= 33; i++) {
             var r = c.reception;
-            int p = r.create("Demo "+i,"",t.toLocalDate().minusYears(20),"X","","",t.toLocalDate());
+            int p = r.create("Demo "+i,"",t.toLocalDate().minusYears(20),"Unknown","","",t.toLocalDate());
             var v = r.register(p,1,1,i==32 ? 1 : 5,"",t);
             c.call(1,1,false);
             c.finish(v,2);

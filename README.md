@@ -11,6 +11,10 @@ Java 17, Swing, MySQL and handwritten data structures. Synthetic classroom data 
 
 The launch script uses .mysql-demo/ only. It leaves Windows service MySQL80 and its databases untouched. This directory contains local credentials and data. Do not copy it into a submission or put it in Git. If the console was closed abruptly, check for an existing instance on port 33317 before retrying. Stop only the private instance using mysqladmin.exe with its .mysql-demo/admin.cnf defaults file. Do not terminate the system service.
 
+## Patient profiles
+
+Choose Male, Female or Unknown at registration. Unknown is the default and replaces older Other and Unspecified values on load. In Patient records, select a row and click Edit patient to update the shared name, birth date, optional CCCD, gender, phone or address. A CCCD must be unique and have 12 digits. Editing keeps the patient ID, queue position and visit history intact across hospitals.
+
 ## Demo walk-through
 
 - Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Change Department corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.

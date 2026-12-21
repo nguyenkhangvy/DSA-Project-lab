@@ -22,8 +22,8 @@ public class ReceptionTest {
                 throw new AssertionError("Negative checkpoint count accepted: " + field);
             } catch (IOException expected) { }
         }
-        int p = r.create("Nguyễn An", "000000000012", birth, "F", "", "", t.toLocalDate());
-        rejected(() -> r.create("B", "000000000012", birth, "F", "", "", t.toLocalDate()));
+        int p = r.create("Nguyễn An", "000000000012", birth, "Female", "", "", t.toLocalDate());
+        rejected(() -> r.create("B", "000000000012", birth, "Female", "", "", t.toLocalDate()));
         var v = r.register(p, 1, 1, 3, "Example", t);
         rejected(() -> r.register(p, 2, 1, 1, "", t));
         r.move(v, 1, 2, t.plusMinutes(1));
@@ -48,5 +48,26 @@ public class ReceptionTest {
         r.dispensed(v, t.plusDays(2));
         assert v.stage() == Reception.Stage.CLOSED;
         r.cancel(r.register(p, 2, 1, 5, "", t.plusDays(3)), t.plusDays(4));
+        var today=t.toLocalDate();
+        int second=r.create("Second","000000000022",birth,"Unknown","","",today);
+        var ticket=r.register(second,2,1,2,"",t.plusDays(5));
+        int events=r.eventCount();
+        rejected(() -> r.updatePatient(second,"Changed","000000000012",birth,"Male","","",today));
+        rejected(() -> r.updatePatient(second,"Changed","",today.plusDays(1),"Male","","",today));
+        rejected(() -> r.updatePatient(second,"Changed","",birth,"Other","","",today));
+        assert r.patient(second).name().equals("Second");
+        rejected(() -> r.create("Third","000000000022",birth,"Unknown","","",today));
+        r.updatePatient(second,"Changed","000000000022",birth,"Male","0123","Test",today);
+        r.updatePatient(second,"Changed","000000000033",birth,"Male","0123","Test",today);
+        assert r.eventCount()==events && r.room(2,1).next().id()==ticket.id;
+        r.create("Third","000000000022",birth,"Unknown","","",today);
+        bytes.reset();
+        r.writeTo(new DataOutputStream(bytes));
+        var copy=Reception.readFrom(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        assert copy.patient(second).equals(r.patient(second));
+        assert copy.visit(ticket.id).patientId==second;
+        rejected(() -> copy.create("Duplicate","000000000033",birth,"Unknown","","",today));
+        copy.updatePatient(second,"Changed","",birth,"Male","0123","Test",today);
+        copy.create("New","000000000033",birth,"Female","","",today);
     }
 }

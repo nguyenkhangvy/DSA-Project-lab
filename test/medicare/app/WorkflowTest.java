@@ -30,7 +30,7 @@ public final class WorkflowTest {
     static Visit add(Clinic c,int h,int d,int p) {
         var r = c.reception;
         int patient = r.create("Case " + r.patientCount(),"",BASE.toLocalDate().minusYears(30),
-                "Unspecified","","",c.time().toLocalDate());
+                "Unknown","","",c.time().toLocalDate());
         return r.register(patient,h,d,p,"",c.time());
     }
     static void retryAfterRollback() throws Exception {

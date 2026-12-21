@@ -56,8 +56,18 @@ public final class DemoCheck {
         if (pane==null) return;
         String name=d.getTitle();
         if (name.equals("New patient")) {
+            var gender=find(d,javax.swing.JComboBox.class,0);
+            assert gender.getItemCount()==3 && "Unknown".equals(gender.getSelectedItem());
             find(d,javax.swing.JTextField.class,0).setText("Demo check");
             find(d,javax.swing.JTextField.class,1).setText(birth);
+            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
+        } else if (name.startsWith("Edit patient")) {
+            var gender=find(d,javax.swing.JComboBox.class,0);
+            assert "Unknown".equals(gender.getSelectedItem());
+            assert "Dung Tran".equals(find(d,javax.swing.JTextField.class,0).getText());
+            gender.setSelectedIndex(1);
+            find(d,javax.swing.JTextField.class,0).setText("Demo Four");
+            find(d,javax.swing.JTextField.class,2).setText("000000000004");
             if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
         } else if (name.startsWith("Returning patient")) {
             find(d,javax.swing.JTextField.class,0).setText("Follow up P1 note");
@@ -151,6 +161,15 @@ public final class DemoCheck {
             click(frame,"Patient records");
             selectRow(frame,"P4"); click(frame,"Register returning patient");
             assert c.owned(1,7).patientId==4;
+            cancelForm=true;
+            selectRow(frame,"P4"); click(frame,"Edit patient");
+            assert c.reception.patient(4).name().equals("Dung Tran");
+            cancelForm=false;
+            selectRow(frame,"P4"); click(frame,"Edit patient");
+            var edited=c.reception.patient(4);
+            assert edited.name().equals("Demo Four") && edited.gender().equals("Female");
+            assert edited.cccd().equals("000000000004") && c.owned(1,7).stage()==Stage.WAITING;
+            System.out.println("PASS Swing patient edit, default gender and cancel");
             selectRow(frame,"P4"); click(frame,"Register returning patient");
             assert c.reception.patientCount()==6 && c.reception.visitCount()==7;
             selectRow(frame,"P1"); click(frame,"View history");

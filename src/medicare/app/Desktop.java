@@ -223,7 +223,10 @@ final class Desktop extends JFrame {
             case 2 -> bar.add(row(secondary("Transfer for bed",this::transfer)));
             case 3 -> bar.add(row(secondary("Cancel visit",this::cancel),
                     Style.action("Return to queue",() -> selected(v -> { c.reception.rejoin(v,c.time()); return ""; }))));
-            case 4 -> bar.add(row(secondary("View history",() -> {
+            case 4 -> bar.add(row(secondary("Edit patient",() -> {
+                int id = table.selectedId();
+                if (id > 0) patientForm(id,true); else choose();
+            }),secondary("View history",() -> {
                 int pid = table.selectedId();
                 if (pid > 0) { showPage(7); search.setText("P"+pid); }
                 else choose();
@@ -387,12 +390,31 @@ final class Desktop extends JFrame {
             execute(() -> c.finish(v,i));
     }
     private void register(int existing) {
+        patientForm(existing,false);
+    }
+    private void patientForm(int existing, boolean editing) {
         var name = new JTextField();
         var cccd = new JTextField();
         var birth = new JTextField();
-        var gender = new JComboBox<>(new String[]{"Unspecified","Female","Male","Other"});
+        var gender = new JComboBox<>(new String[]{"Male","Female","Unknown"});
+        gender.setSelectedItem("Unknown");
         var phone = new JTextField();
         var address = new JTextField();
+        if (editing) {
+            var p = c.reception.patient(existing);
+            name.setText(p.name()); birth.setText(p.birth().toString());
+            cccd.setText(p.cccd()); gender.setSelectedItem(p.gender());
+            phone.setText(p.phone()); address.setText(p.address());
+            if (form(this,"Edit patient   /   P"+existing,"Full name",name,"Birth (YYYY-MM-DD)",birth,
+                    "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address))
+                execute(() -> {
+                    c.reception.updatePatient(existing,name.getText(),cccd.getText(),
+                            LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
+                            phone.getText(),address.getText(),c.time().toLocalDate());
+                    return "Updated patient P"+existing;
+                });
+            return;
+        }
         var symptoms = new JTextField();
         var unit = new JComboBox<>(DEPARTMENTS); unit.setSelectedIndex(dept()-1);
         var priority = new JComboBox<>(LEVELS); priority.setSelectedIndex(4);

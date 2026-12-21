@@ -35,7 +35,7 @@ public final class Clinic {
         int[] levels = {5,5,2,3,2};
         for (int i = 0; i < names.length; i++) {
             int p = reception.create(names[i],"",now.toLocalDate().minusYears(22+i),
-                    "Unspecified","","",now.toLocalDate());
+                    "Unknown","","",now.toLocalDate());
             reception.register(p,1,1,levels[i],"Demo visit",now.minusMinutes(30-i*5L));
         }
         advance(now);
