@@ -51,20 +51,60 @@ public final class DemoCheck {
     private static String birth="2000-06-02", quantity="7";
     private static boolean cancelForm, unidentified;
     private static Throwable modalFailure;
-    private static String details;
+    private static String editMode="";
     private static void capture(java.awt.Container view,String file) throws java.io.IOException {
         view.validate();
         var img=new BufferedImage(view.getWidth(),view.getHeight(),BufferedImage.TYPE_INT_RGB);
         var g=img.createGraphics();
-        try { view.printAll(g); } finally { g.dispose(); }
+        try { view.paint(g); } finally { g.dispose(); }
         ImageIO.write(img,"png",new File("build/"+file+".png"));
     }
     private static void respond(javax.swing.JDialog d, Clinic c) throws java.io.IOException {
         var pane=find(d,javax.swing.JOptionPane.class,0);
         if (pane==null) return;
         String name=d.getTitle();
-        if (name.startsWith("Visit V")) {
-            details=name+" "+find(d,javax.swing.JTextArea.class,0).getText();
+        if (name.startsWith("Edit patient") && name.contains("V")) {
+            var fullName=find(d,javax.swing.JTextField.class,0);
+            var symptoms=find(d,javax.swing.JTextField.class,5);
+            var department=find(d,javax.swing.JComboBox.class,1);
+            var priority=find(d,javax.swing.JComboBox.class,2);
+            switch (editMode) {
+                case "profile" -> {
+                    assert name.endsWith("V6") && symptoms.getText().equals("Đau đầu, chóng mặt");
+                    capture(d.getContentPane(),"queue-patient");
+                    fullName.setText("Corrected name");
+                    symptoms.setText("Corrected symptoms");
+                }
+                case "priority" -> {
+                    assert fullName.getText().equals("Corrected name") && symptoms.getText().equals("Corrected symptoms");
+                    priority.setSelectedIndex(0);
+                }
+                case "view" -> {
+                    assert name.endsWith("V6") && symptoms.getText().equals("Corrected symptoms");
+                    assert department.getSelectedIndex()==1 && priority.getSelectedIndex()==0;
+                }
+                case "temporary" -> {
+                    assert name.endsWith("V8") && fullName.getText().isEmpty();
+                    symptoms.setText("Temporary note");
+                }
+                case "move","invalid" -> {
+                    assert name.endsWith("V1") && department.getSelectedIndex()==0;
+                    department.setSelectedIndex(1);
+                    if (editMode.equals("invalid")) {
+                        fullName.setText("Invalid edit");
+                        symptoms.setText("X".repeat(501));
+                        priority.setSelectedIndex(0);
+                    }
+                }
+                case "combined" -> {
+                    assert name.endsWith("V1") && department.getSelectedIndex()==1;
+                    priority.setSelectedIndex(1);
+                    department.setSelectedIndex(2);
+                    symptoms.setText("New note");
+                }
+                default -> throw new AssertionError("Unexpected queue edit");
+            }
+            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
         } else if (name.equals("Confirm merge")) {
             capture(d.getContentPane(),"confirm-merge");
             pane.setValue(cancelForm ? "Cancel" : "Merge"); d.dispose(); return;
@@ -84,12 +124,6 @@ public final class DemoCheck {
             find(d,javax.swing.JTextField.class,1).setText(birth);
             find(d,javax.swing.JTextField.class,5).setText("Đau đầu, chóng mặt");
             if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
-        } else if (name.startsWith("Edit patient") && name.endsWith("V6")) {
-            var symptoms=find(d,javax.swing.JTextField.class,5);
-            assert symptoms.getText().equals("Đau đầu, chóng mặt");
-            symptoms.setText("Corrected symptoms");
-            find(d,javax.swing.JTextField.class,0).setText("Corrected name");
-            if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
         } else if (name.startsWith("Edit patient")) {
             var gender=find(d,javax.swing.JComboBox.class,0);
             assert "Unknown".equals(gender.getSelectedItem());
@@ -104,11 +138,9 @@ public final class DemoCheck {
             find(d,javax.swing.JTextField.class,0).setText(quantity);
         } else if (name.startsWith("Complete exam")) {
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(diagnosis);
-        } else if (name.endsWith("refer") || name.equals("Correct department")) {
+        } else if (name.endsWith("refer")) {
             if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
             find(d,javax.swing.JComboBox.class,0).setSelectedIndex(1);
-        } else if (name.equals("Update priority")) {
-            find(d,javax.swing.JComboBox.class,0).setSelectedIndex(0);
         } else if (name.equals("System clock")) {
             find(d,javax.swing.JTextField.class,0).setText(c.time().plusDays(shiftDays)
                     .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")));
@@ -155,22 +187,21 @@ public final class DemoCheck {
             click(frame,"Examinations"); select(frame,5); click(frame,"Mark absent");
             click(frame,"No-shows"); select(frame,5); click(frame,"Return to queue");
             assert c.owned(1,5).stage()==Stage.WAITING;
+            assert queue.selectedId()==5 && button(frame.getContentPane(),"Call next")!=null;
             click(frame,"Examinations"); select(frame,3);
             diagnosis=2; click(frame,"Complete exam");
             assert c.resources.freeBeds(1)==29;
             click(frame,"Patient queue"); search.setText("P1"); select(frame,1); click(frame,"+  Register");
             assert c.reception.visitCount()==6;
             assert c.owned(1,6).symptoms().equals("Đau đầu, chóng mặt");
-            click(frame,"Details");
-            assert details!=null && details.startsWith("Visit V6 ") && details.contains("Symptoms: Đau đầu, chóng mặt") : details;
-            System.out.println("PASS Details shows newly registered symptoms despite previous selection");
+            assert queue.selectedId()==6;
+            editMode="profile";
             var before=c.reception.room(1,1).find(6);
             cancelForm=true; click(frame,"Edit Patient"); cancelForm=false;
             assert c.reception.patient(6).name().equals("Demo check");
-            click(frame,"Edit Patient"); click(frame,"Details");
-            assert details.contains("Corrected name") && details.contains("Corrected symptoms");
+            click(frame,"Edit Patient");
             assert before.equals(c.reception.room(1,1).find(6));
-            click(frame,"Change Priority");
+            editMode="priority"; click(frame,"Edit Patient");
             assert c.reception.room(1,1).next().id()==6;
             click(frame,"Call next"); click(frame,"Examinations");
             select(frame,6);
@@ -180,12 +211,34 @@ public final class DemoCheck {
             assert c.reception.room(1,2).next().id()==6;
             assert find(frame,VisitTable.class,0).selectedId()==6;
             assert button(frame.getContentPane(),"Call next")!=null;
-            click(frame,"Details");
-            assert details.contains("Corrected symptoms");
+            search.setText("V6");
+            int events=c.reception.eventCount();
+            editMode="view"; click(frame,"Edit Patient");
+            assert search.getText().equals("V6") && events==c.reception.eventCount();
+            search.setText("");
             System.out.println("PASS Queue edits, cancellation and automatic referral navigation");
             find(frame,javax.swing.JComboBox.class,0).setSelectedIndex(0);
-            select(frame,1); click(frame,"Change Department");
+            search.setText("An Pham");
+            find(frame,javax.swing.JComboBox.class,1).setSelectedIndex(5);
+            select(frame,1);
+            var original=c.reception.room(1,1).find(1);
+            editMode="invalid"; click(frame,"Edit Patient");
+            assert c.reception.patient(1).name().equals("An Pham");
+            assert original.equals(c.reception.room(1,1).find(1)) && queue.selectedId()==1;
+            editMode="move"; click(frame,"Edit Patient");
             assert c.owned(1,1).department()==2;
+            assert queue.selectedId()==1 : "Moved V1 to department 2 but the queue still shows "
+                    +find(frame,javax.swing.JComboBox.class,0).getSelectedItem();
+            assert original.equals(c.reception.room(1,2).find(1)) && c.reception.room(1,1).find(1)==null;
+            assert search.getText().isEmpty() && queue.getRowCount()==2;
+            capture(frame.getContentPane(),"queue-moved");
+            editMode="combined"; click(frame,"Edit Patient");
+            assert c.owned(1,1).department()==3 && queue.selectedId()==1;
+            assert c.owned(1,1).priority()==2 && c.owned(1,1).symptoms().equals("New note");
+            assert original.joined().equals(c.reception.room(1,3).find(1).joined());
+            assert modalFailure==null : modalFailure;
+            System.out.println("PASS unified form, invalid edit rollback, filtered department change and combined edit");
+            find(frame,javax.swing.JComboBox.class,0).setSelectedIndex(0);
             select(frame,2); click(frame,"Cancel");
             assert c.owned(1,2).stage()==Stage.CANCELLED;
             select(frame,5); click(frame,"Transfer Hospital");
@@ -233,6 +286,10 @@ public final class DemoCheck {
             click(frame,"Patient records"); click(frame,"+  Register");
             assert c.reception.patient(7).temporary() && c.owned(1,8).priority()==2;
             assert find(frame,VisitTable.class,0).selectedId()==7;
+            click(frame,"Patient queue"); select(frame,8);
+            editMode="temporary"; click(frame,"Edit Patient");
+            assert c.owned(1,8).symptoms().equals("Temporary note") && c.reception.patient(7).temporary();
+            click(frame,"Patient records");
             selectRow(frame,"P7");
             capture(frame.getContentPane(),"patient-merge");
             cancelForm=true;
@@ -275,7 +332,9 @@ public final class DemoCheck {
                     frame.setSize(1040,620);
                     frame.showPage(0);
                     frame.validate();
-                    for (String label : new String[]{"Edit Patient","Change Priority","Change Department","Transfer Hospital","Cancel","Call next"}) {
+                    for (String label : new String[]{"Details","Change Priority","Change Department"})
+                        assert button(frame.getContentPane(),label)==null;
+                    for (String label : new String[]{"Edit Patient","Transfer Hospital","Cancel","Doctor aid","Call next"}) {
                         JButton b=button(frame.getContentPane(),label);
                         assert b.getVisibleRect().equals(new java.awt.Rectangle(b.getSize())) : label;
                     }
