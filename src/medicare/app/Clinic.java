@@ -72,7 +72,7 @@ public final class Clinic {
     // Rollback reconstructs Reception. A retained UI selection must refer to the live visit.
     private Visit current(Visit selected) {
         Visit live = owned(selected.hospital(),selected.id);
-        require(live.patientId == selected.patientId && live.arrival.equals(selected.arrival)
+        require(live.patientId() == selected.patientId() && live.arrival.equals(selected.arrival)
                 && live.department() == selected.department() && live.stage() == selected.stage()
                 && live.doctor() == selected.doctor(), "Visit changed. Please select it again.");
         return live;
@@ -88,7 +88,7 @@ public final class Clinic {
                 (borrow ? "No donor with two idle doctors." : "No doctor is free. Request a doctor or wait.") +
                 " Queue unchanged.");
         reception.call(v,doctor.doctorId(),now);
-        String text = reception.patient(v.patientId).name() + "   →   Dr. " + network.doctorName(v.doctor());
+        String text = reception.patient(v.patientId()).name() + "   →   Dr. " + network.doctorName(v.doctor());
         if (borrow) {
             boolean[] mask = new boolean[6];
             mask[doctor.homeHospital()] = true;

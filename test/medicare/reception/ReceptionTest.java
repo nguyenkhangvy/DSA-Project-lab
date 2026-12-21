@@ -65,7 +65,7 @@ public class ReceptionTest {
         r.writeTo(new DataOutputStream(bytes));
         var copy=Reception.readFrom(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
         assert copy.patient(second).equals(r.patient(second));
-        assert copy.visit(ticket.id).patientId==second;
+        assert copy.visit(ticket.id).patientId()==second;
         rejected(() -> copy.create("Duplicate","000000000033",birth,"Unknown","","",today));
         copy.updatePatient(second,"Changed","",birth,"Male","0123","Test",today);
         copy.create("New","000000000033",birth,"Female","","",today);

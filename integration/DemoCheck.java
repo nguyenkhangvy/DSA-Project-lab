@@ -49,13 +49,32 @@ public final class DemoCheck {
     }
     private static int diagnosis,shiftDays;
     private static String birth="2000-06-02", quantity="7";
-    private static boolean cancelForm;
+    private static boolean cancelForm, unidentified;
     private static Throwable modalFailure;
-    private static void respond(javax.swing.JDialog d, Clinic c) {
+    private static void capture(java.awt.Container view,String file) throws java.io.IOException {
+        view.validate();
+        var img=new BufferedImage(view.getWidth(),view.getHeight(),BufferedImage.TYPE_INT_RGB);
+        var g=img.createGraphics();
+        try { view.printAll(g); } finally { g.dispose(); }
+        ImageIO.write(img,"png",new File("build/"+file+".png"));
+    }
+    private static void respond(javax.swing.JDialog d, Clinic c) throws java.io.IOException {
         var pane=find(d,javax.swing.JOptionPane.class,0);
         if (pane==null) return;
         String name=d.getTitle();
-        if (name.equals("New patient")) {
+        if (name.equals("Confirm merge")) {
+            capture(d.getContentPane(),"confirm-merge");
+            pane.setValue(cancelForm ? "Cancel" : "Merge"); d.dispose(); return;
+        } else if (name.startsWith("Merge records")) {
+            find(d,javax.swing.JComboBox.class,0).setSelectedIndex(1);
+        } else if (unidentified && name.equals("New patient")) {
+            find(d,javax.swing.JCheckBox.class,0).doClick();
+            assert !find(d,javax.swing.JTextField.class,0).isEnabled();
+            assert find(d,javax.swing.JComboBox.class,2).getItemCount()==2;
+            capture(d.getContentPane(),"unidentified");
+        } else if (unidentified && name.startsWith("Edit patient")) {
+            find(d,javax.swing.JTextField.class,2).setText("000000000004");
+        } else if (name.equals("New patient")) {
             var gender=find(d,javax.swing.JComboBox.class,0);
             assert gender.getItemCount()==3 && "Unknown".equals(gender.getSelectedItem());
             find(d,javax.swing.JTextField.class,0).setText("Demo check");
@@ -87,7 +106,7 @@ public final class DemoCheck {
         pane.setValue(javax.swing.JOptionPane.OK_OPTION);
         d.dispose();
     }
-    private static void exercise(Desktop frame, Clinic c) {
+    private static void exercise(Desktop frame, Clinic c) throws java.io.IOException {
         // Only dismiss messages created in this isolated JVM, never OS dialogs.
         var dismiss = new javax.swing.Timer(120,e -> {
             for (var w : frame.getOwnedWindows())
@@ -160,7 +179,7 @@ public final class DemoCheck {
             assert c.reception.patientCount()==6 && c.reception.visitCount()==6;
             click(frame,"Patient records");
             selectRow(frame,"P4"); click(frame,"Register returning patient");
-            assert c.owned(1,7).patientId==4;
+            assert c.owned(1,7).patientId()==4;
             cancelForm=true;
             selectRow(frame,"P4"); click(frame,"Edit patient");
             assert c.reception.patient(4).name().equals("Dung Tran");
@@ -179,6 +198,23 @@ public final class DemoCheck {
                 assert history.getValueAt(i,3).toString().startsWith("P1 ") : "Unrelated entry in P1 history";
             search.setText("follow up");
             assert history.getRowCount()==1 && history.getValueAt(0,3).toString().startsWith("P4 ");
+            unidentified=true;
+            click(frame,"Patient records"); click(frame,"+  Register");
+            assert c.reception.patient(7).temporary() && c.owned(1,8).priority()==2;
+            selectRow(frame,"P7");
+            capture(frame.getContentPane(),"patient-merge");
+            cancelForm=true;
+            selectRow(frame,"P7"); click(frame,"Merge records");
+            assert c.owned(1,8).patientId()==7;
+            cancelForm=false;
+            selectRow(frame,"P7"); click(frame,"Merge records");
+            assert c.owned(1,8).patientId()==2 && !c.reception.hasPatient(7);
+            click(frame,"Patient queue"); select(frame,7); click(frame,"Cancel");
+            click(frame,"Patient records"); click(frame,"+  Register");
+            selectRow(frame,"P8"); click(frame,"Edit patient");
+            assert c.owned(1,9).patientId()==4 && !c.reception.hasPatient(8);
+            assert c.reception.patientCount()==6;
+            System.out.println("PASS Swing unidentified intake, cancel, manual merge and CCCD match");
             assert modalFailure==null : modalFailure;
             System.out.println("PASS Swing filters, rejected input, cancelled form, returning patient, duplicate visit and patient history");
             System.out.println("PASS Swing registration, priority, calls, borrowing, exam, medicine aid, no-show, referral, move, cancellation, transfer, import, clock and discharge");

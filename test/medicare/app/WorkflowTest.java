@@ -94,7 +94,7 @@ public final class WorkflowTest {
             fresh.adjust(BASE.plusSeconds(1).plusDays(spec.stayDays()),true);
             assert fresh.owned(h,v.id).stage()==Stage.CLOSED;
             assert fresh.resources.freeBeds(h)==30;
-            fresh.reception.register(v.patientId,h,d,5,"",fresh.time());
+            fresh.reception.register(v.patientId(),h,d,5,"",fresh.time());
         }
     }
     static void deniedAid() throws Exception {
@@ -227,7 +227,7 @@ public final class WorkflowTest {
             var r=c.reception;
             int patient=1+random.nextInt(r.patientCount());
             int index=r.visitCount();
-            while (r.visit(index).patientId!=patient) index--;
+            while (r.visit(index).patientId()!=patient) index--;
             var v=r.visit(index);
             int h=v.hospital(), d=v.department(), k=random.nextInt(10);
             if (step%40==0) {
@@ -267,7 +267,7 @@ public final class WorkflowTest {
                         c.retry(v);
                     } else c.adjust(c.time().plusDays(1),true);
                 }
-                case CLOSED, CANCELLED -> r.register(v.patientId,h,d,k%5+1,"Return",c.time());
+                case CLOSED, CANCELLED -> r.register(v.patientId(),h,d,k%5+1,"Return",c.time());
             }
             consistent(c);
         }

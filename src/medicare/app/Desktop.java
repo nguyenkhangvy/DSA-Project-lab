@@ -226,7 +226,7 @@ final class Desktop extends JFrame {
             case 4 -> bar.add(row(secondary("Edit patient",() -> {
                 int id = table.selectedId();
                 if (id > 0) patientForm(id,true); else choose();
-            }),secondary("View history",() -> {
+            }),secondary("Merge records",this::selectMerge),secondary("View history",() -> {
                 int pid = table.selectedId();
                 if (pid > 0) { showPage(7); search.setText("P"+pid); }
                 else choose();
@@ -262,14 +262,14 @@ final class Desktop extends JFrame {
             table.begin("Visit","Patient","Priority","Arrival","Wait","Patient ID");
             for (var t : tickets) {
                 var v = r.visit(t.id());
-                var name = r.patient(v.patientId).name();
+                var name = r.patient(v.patientId()).name();
                 if (t.priority() <= 2) urgent++;
                 boolean warning = t.warning(now);
                 if (warning) alerts++;
                 if (level.getSelectedIndex() != 0 && level.getSelectedIndex() != t.priority()) continue;
                 if (!matches(q,v,name)) continue;
                 String wait = (warning ? "!  " : "") + Duration.between(t.joined(),now).toMinutes()+" min";
-                table.append(v.id,"V"+v.id,name,LEVELS[t.priority()-1],v.arrival.format(HM),wait,"P"+v.patientId);
+                table.append(v.id,"V"+v.id,name,LEVELS[t.priority()-1],v.arrival.format(HM),wait,"P"+v.patientId());
             }
             table.finish(80,186,150,90,104,96);
             counts[0].setText(""+tickets.length);
@@ -277,16 +277,17 @@ final class Desktop extends JFrame {
             counts[2].setText(""+c.network.idleDoctors(hospital,dept(),now));
             hint.setText("Showing " + table.getRowCount() + " of " + tickets.length + "     •     " + alerts +
                     " wait alerts     •     Next: " + (room.next()==null ? "—" :
-                    r.patient(r.visit(room.next().id()).patientId).name()));
+                    r.patient(r.visit(room.next().id()).patientId()).name()));
         } else if (tab == 4) {
             table.begin("ID","Patient","Birth date","Gender","Phone","CCCD");
-            for (int i = r.patientCount(); i > 0; i--) {
+            for (int i = r.lastPatientId(); i > 0; i--) {
+                if (!r.hasPatient(i)) continue;
                 var p = r.patient(i);
                 if (("P"+i+" "+p.name()+" "+p.cccd()+" "+p.phone()).toLowerCase().contains(q))
-                    table.append(i,"P"+i,p.name(),p.birth().toString(),p.gender(),p.phone(),p.cccd());
+                    table.append(i,"P"+i,p.name(),p.birthText(),p.gender(),p.phone(),p.cccd());
             }
             table.finish(65,162,99,104,111,135);
-            hint.setText("Shared patient directory    •    Search by ID, name, phone or CCCD");
+            hint.setText("Select an unidentified patient to merge with an existing record.");
         } else if (tab == 7) {
             table.begin("Time","Site","Visit","Patient","Event");
             String patientKey = q.strip().matches("p[0-9]+") ? q.strip() : null;
@@ -294,7 +295,7 @@ final class Desktop extends JFrame {
                 var e = r.event(i);
                 String patient = "";
                 if (e.visitId() > 0) {
-                    int p = r.visit(e.visitId()).patientId;
+                    int p = r.visit(e.visitId()).patientId();
                     if (patientKey != null && !patientKey.equals("p"+p)) continue;
                     patient = "P"+p+"  "+r.patient(p).name();
                 } else if (patientKey != null || e.hospital()!=hospital) continue;
@@ -309,7 +310,7 @@ final class Desktop extends JFrame {
             for (int i = r.visitCount(); i >= 1; i--) {
                 Visit v = r.visit(i);
                 if (v.hospital()!=hospital || v.stage()!=stage) continue;
-                String name = r.patient(v.patientId).name();
+                String name = r.patient(v.patientId()).name();
                 if (!matches(q,v,name)) continue;
                 String status = "Absent";
                 if (tab == 1) status = "Dr. " + c.network.doctorName(v.doctor());
@@ -325,7 +326,7 @@ final class Desktop extends JFrame {
         }
     }
     private boolean matches(String q, Visit v, String name) {
-        return ("V"+v.id+" P"+v.patientId+" "+name).toLowerCase().contains(q);
+        return ("V"+v.id+" P"+v.patientId()+" "+name).toLowerCase().contains(q);
     }
     private void choose() { JOptionPane.showMessageDialog(this,"Select a row first."); }
     private Visit selected() {
@@ -354,9 +355,9 @@ final class Desktop extends JFrame {
     private void details() {
         Visit v = selected();
         if (v==null) return;
-        var p = c.reception.patient(v.patientId);
+        var p = c.reception.patient(v.patientId());
         int bed = c.resources.bedOf(hospital,v.id);
-        String text = "P"+p.id()+"    "+p.name()+"    "+p.birth()+"\n"+p.phone()+"    "+p.address()+
+        String text = "P"+p.id()+"    "+p.name()+"    "+p.birthText()+"\n"+p.phone()+"    "+p.address()+
                 "\nArrival: "+STAMP.format(v.arrival)+"\nSymptoms: "+v.symptoms;
         if (v.disease()>0) text += "\n"+c.prescription(c.disease(v));
         if (bed>0) text += "\nDue: "+STAMP.format(c.resources.dueAt(hospital,bed));
@@ -389,6 +390,46 @@ final class Desktop extends JFrame {
         if (confirm(c.prescription(diagnoses[i])+"\nConfirm this simulated exam and prescription?"))
             execute(() -> c.finish(v,i));
     }
+    private void selectMerge() {
+        int source = table.selectedId();
+        if (source<1) { choose(); return; }
+        var r = c.reception;
+        if (!r.patient(source).temporary()) {
+            JOptionPane.showMessageDialog(this,"Select the Unknown Patient record first.");
+            return;
+        }
+        var choices = new JComboBox<String>();
+        int[] ids = new int[r.patientCount()];
+        for (int i=1;i<=r.lastPatientId();i++) {
+            if (!r.hasPatient(i) || r.patient(i).temporary()) continue;
+            var p = r.patient(i);
+            ids[choices.getItemCount()] = i;
+            choices.addItem("P"+i+"   "+p.name()+"   "+p.birthText());
+        }
+        if (choices.getItemCount()==0) {
+            JOptionPane.showMessageDialog(this,"No existing profile found. Use Edit patient.");
+            return;
+        }
+        choices.setSelectedIndex(-1);
+        if (form(this,"Merge records   /   P"+source,"Keep existing patient",choices)) {
+            if (choices.getSelectedIndex()<0) { JOptionPane.showMessageDialog(this,"Choose a patient."); return; }
+            confirmMerge(source,ids[choices.getSelectedIndex()]);
+        }
+    }
+    private void confirmMerge(int source,int target) {
+        var p=c.reception.patient(target);
+        String message="Move all visits from "+c.reception.patient(source).name()+" to:\n"
+                +"P"+target+"   "+p.name()+"   DOB "+p.birthText()+"\nCCCD: "
+                +(p.cccd().isEmpty() ? "Not provided" : p.cccd())
+                +"\n\nKeep the existing profile and retire P"+source+"? This cannot be undone.";
+        if (JOptionPane.showOptionDialog(this,message,"Confirm merge",JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE,null,new String[]{"Merge","Cancel"},"Cancel")==0) {
+            execute(() -> {
+                c.reception.merge(source,target,hospital,c.time());
+                return "Merged into P"+target+"   "+p.name();
+            });
+        }
+    }
     private void register(int existing) {
         patientForm(existing,false);
     }
@@ -402,29 +443,44 @@ final class Desktop extends JFrame {
         var address = new JTextField();
         if (editing) {
             var p = c.reception.patient(existing);
-            name.setText(p.name()); birth.setText(p.birth().toString());
+            if (!p.temporary()) { name.setText(p.name()); birth.setText(p.birthText()); }
             cccd.setText(p.cccd()); gender.setSelectedItem(p.gender());
             phone.setText(p.phone()); address.setText(p.address());
             if (form(this,"Edit patient   /   P"+existing,"Full name",name,"Birth (YYYY-MM-DD)",birth,
-                    "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address))
+                    "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address)) {
+                var match=c.reception.byCccd(cccd.getText());
+                if (p.temporary() && match!=null) {
+                    confirmMerge(existing,match.id());
+                    return;
+                }
                 execute(() -> {
                     c.reception.updatePatient(existing,name.getText(),cccd.getText(),
                             LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
                             phone.getText(),address.getText(),c.time().toLocalDate());
                     return "Updated patient P"+existing;
                 });
+            }
             return;
         }
         var symptoms = new JTextField();
         var unit = new JComboBox<>(DEPARTMENTS); unit.setSelectedIndex(dept()-1);
         var priority = new JComboBox<>(LEVELS); priority.setSelectedIndex(4);
-        boolean ok = existing == 0 ? form(this,"New patient","Full name",name,"Birth (YYYY-MM-DD)",birth,
+        var unknown = new JCheckBox("Unidentified patient");
+        unknown.addActionListener(e -> {
+            boolean temp = unknown.isSelected();
+            for (var field : new JComponent[]{name,birth,cccd,gender,phone,address}) field.setEnabled(!temp);
+            priority.setModel(new DefaultComboBoxModel<>(temp ? new String[]{LEVELS[0],LEVELS[1]} : LEVELS));
+            priority.setSelectedIndex(temp ? 1 : 4);
+        });
+        if (existing>0 && c.reception.patient(existing).temporary()) unknown.doClick();
+        boolean ok = existing == 0 ? form(this,"New patient","Identity",unknown,"Full name",name,"Birth (YYYY-MM-DD)",birth,
                 "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address,
                 "Symptoms",symptoms,"Department",unit,"Priority",priority)
                 : form(this,"Returning patient   /   "+c.reception.patient(existing).name(),
                 "Symptoms",symptoms,"Department",unit,"Priority",priority);
         if (ok) execute(() -> {
-            int pid = existing > 0 ? existing : c.reception.create(name.getText(),cccd.getText(),
+            int pid = existing > 0 ? existing : unknown.isSelected() ? c.reception.createTemporary()
+                    : c.reception.create(name.getText(),cccd.getText(),
                     LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
                     phone.getText(),address.getText(),c.time().toLocalDate());
             var visit = c.reception.register(pid,hospital,unit.getSelectedIndex()+1,

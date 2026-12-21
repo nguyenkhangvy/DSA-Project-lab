@@ -15,6 +15,13 @@ The launch script uses .mysql-demo/ only. It leaves Windows service MySQL80 and 
 
 Choose Male, Female or Unknown at registration. Unknown is the default and replaces older Other and Unspecified values on load. In Patient records, select a row and click Edit patient to update the shared name, birth date, optional CCCD, gender, phone or address. A CCCD must be unique and have 12 digits. Editing keeps the patient ID, queue position and visit history intact across hospitals.
 
+### Unidentified emergency arrivals
+
+1. In New patient, check **Unidentified patient**. Select the department and Critical or Emergency. The app generates a temporary name and leaves the date of birth unknown.
+2. In Patient records, select the temporary row. Use **Edit patient** to supply a new identity. A CCCD already in the directory opens a merge confirmation instead.
+3. For an existing patient without a CCCD, select the temporary row and use **Merge records**. Choose the existing patient and check the identity before confirming. Cancel leaves both records intact.
+4. A confirmed merge keeps the existing profile, moves all visits and retires the temporary ID. It preserves queue position, assignments, pending medicine, beds and event history. Merging is blocked if both patients have active visits. There is no undo.
+
 ## Demo walk-through
 
 - Under Central → Patient queue → General Medicine, V3 and V5 lead. Search or filter to show the view changes without changing the next patient. Update a level. Change Department corrects a wrong department. Details shows registration data. For an existing patient use Patient records → Register returning patient.

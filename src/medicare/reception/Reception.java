@@ -12,12 +12,17 @@ import medicare.reception.WaitingRoom.Ticket;
 /** Patient identities are shared. A visit has exactly one current owner and at most one queue ticket. */
 public final class Reception {
     public record Patient(int id, String name, String cccd, LocalDate birth, String gender,
-                          String phone, String address) {}
+                          String phone, String address) {
+        public boolean temporary() { return birth == null; }
+        public String birthText() { return temporary() ? "Unknown" : birth.toString(); }
+    }
     public record Event(LocalDateTime at, int hospital, int visitId, String detail) {}
     public enum Stage { WAITING, EXAM, ABSENT, CARE, CLOSED, CANCELLED }
 
     public static final class Visit {
-        public final int id, patientId;
+        public final int id;
+        private int patientId;
+        public int patientId() { return patientId; }
         public final String symptoms;
         public final LocalDateTime arrival;
         private int hospital, department, priority, doctor, disease;
@@ -50,6 +55,7 @@ public final class Reception {
     private final LongMap<Visit> active = new LongMap<>();
     private final LongMap<Patient> citizens = new LongMap<>();
     private long sequence;
+    private int retired;
 
     public Reception() {
         for (int h = 1; h <= 5; h++)
@@ -58,9 +64,13 @@ public final class Reception {
     public int eventCount() { return history.size(); }
     public Event event(int index) { return history.get(index); }
     public int visitCount() { return visits.size(); }
-    public int patientCount() { return people.size(); }
+    public int patientCount() { return people.size()-retired; }
+    public int lastPatientId() { return people.size(); }
+    public boolean hasPatient(int id) {
+        return id > 0 && id <= people.size() && people.get(id-1)!=null;
+    }
     public Patient patient(int id) {
-        require(id > 0 && id <= people.size(), "Unknown patient ID.");
+        require(hasPatient(id), "Unknown or merged patient ID.");
         return people.get(id - 1);
     }
     public Visit visit(int id) {
@@ -84,6 +94,41 @@ public final class Reception {
         Patient p = validated(people.size()+1,name,cccd,birth,gender,phone,address,today);
         addPatient(p);
         return p.id();
+    }
+
+    public int createTemporary() {
+        int id = people.size()+1;
+        addPatient(new Patient(id,"Unknown Patient #"+id,"",null,"Unknown","",""));
+        return id;
+    }
+
+    public Patient byCccd(String text) {
+        String value = text.strip();
+        return value.matches("[0-9]{12}") ? citizens.get(Long.parseLong(value)) : null;
+    }
+
+    public void merge(int source, int target, int hospital, LocalDateTime now) {
+        Patient from = patient(source), to = patient(target);
+        require(from.temporary() && !to.temporary(),"Select a temporary record and a known patient.");
+        Visit current = active.get(source);
+        require(current == null || active.get(target)==null,
+                "Both records have active visits. Resolve the duplicate visit before merging.");
+        int last = 0;
+        for (int i=0;i<visits.size();i++) {
+            Visit v = visits.get(i);
+            if (v.patientId==source) {
+                v.patientId=target;
+                last=v.id;
+            }
+        }
+        if (current!=null) {
+            active.remove(source);
+            active.put(target,current);
+        }
+        // Retire the temporary ID without shifting any other patient's ID.
+        people.set(source-1,null);
+        retired++;
+        log(now,hospital,last,"Merged temporary P"+source+" into P"+target);
     }
 
     public void updatePatient(int id, String name, String cccd, LocalDate birth, String gender,
@@ -125,7 +170,8 @@ public final class Reception {
 
     public Visit register(int patientId, int hospital, int department, int priority,
                           String symptoms, LocalDateTime now) {
-        patient(patientId);
+        require(!patient(patientId).temporary() || priority==1 || priority==2,
+                "Unidentified patients require Critical or Emergency priority.");
         require(active.get(patientId) == null, "Patient already has an active visit.");
         require(symptoms.length() <= 500, "Use at most 500 characters for symptoms.");
         Visit v = new Visit(visits.size() + 1, patientId, hospital, department, priority, symptoms, now);
@@ -240,7 +286,9 @@ public final class Reception {
         out.writeInt(people.size());
         for (int i = 0; i < people.size(); i++) {
             Patient p = people.get(i);
-            out.writeUTF(p.name); out.writeUTF(p.cccd); out.writeUTF(p.birth.toString());
+            // Empty name marks a retired slot. Empty birth marks a temporary patient.
+            if (p==null) { out.writeUTF(""); continue; }
+            out.writeUTF(p.name); out.writeUTF(p.cccd); out.writeUTF(p.temporary() ? "" : p.birth.toString());
             out.writeUTF(p.gender); out.writeUTF(p.phone); out.writeUTF(p.address);
         }
         out.writeInt(visits.size());
@@ -274,8 +322,11 @@ public final class Reception {
         if (r.sequence < 0) throw new IOException("Invalid queue sequence");
         int count = readCount(in);
         for (int i = 1; i <= count; i++) {
-            String name = in.readUTF(), cccd = in.readUTF();
-            LocalDate birth = LocalDate.parse(in.readUTF());
+            String name = in.readUTF();
+            if (name.isEmpty()) { r.people.add(null); r.retired++; continue; }
+            String cccd = in.readUTF(), dob = in.readUTF();
+            LocalDate birth = dob.isEmpty() ? null : LocalDate.parse(dob);
+            if (birth==null && !cccd.isEmpty()) throw new IOException("Temporary patient with CCCD");
             String gender = switch (in.readUTF()) {
                 case "Male", "M" -> "Male";
                 case "Female", "F" -> "Female";
@@ -292,7 +343,7 @@ public final class Reception {
                     LocalDateTime.parse(in.readUTF()));
             v.stage = Stage.valueOf(in.readUTF()); v.doctor = in.readInt(); v.disease = in.readInt();
             v.medicinePending = in.readBoolean(); v.needsBed = in.readBoolean();
-            if (v.patientId < 1 || v.patientId > r.patientCount() || v.hospital < 1 || v.hospital > 5
+            if (!r.hasPatient(v.patientId) || v.hospital < 1 || v.hospital > 5
                     || v.department < 1 || v.department > 5 || v.priority < 1 || v.priority > 5
                     || (v.stage == Stage.EXAM ? v.doctor <= 0 : v.doctor != 0)
                     || (v.stage == Stage.CARE) != (v.medicinePending || v.needsBed))
