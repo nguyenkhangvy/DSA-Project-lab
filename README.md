@@ -1,5 +1,7 @@
 # MediCare | Hospital network and patient scheduling
 
+[Hướng dẫn đọc code theo từng nút trong MediCare](DOC_CODE.md)
+
 Java 17, Swing, MySQL and handwritten data structures. Synthetic classroom data only. This program does not diagnose real patients.
 
 ## Run on Windows

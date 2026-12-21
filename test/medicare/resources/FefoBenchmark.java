@@ -3,17 +3,16 @@ package medicare.resources;
 import medicare.dsa.MinHeap;
 
 /**
- * Optional micro-benchmark (not run by Test.bat because the name does not end in Test).
- * Compares picking the earliest expiry with a min-heap (O(log k) per pick) against scanning an
- * unsorted array (O(k) per pick) on k synthetic lots, consuming all lots one by one.
- * Reproduce from repo root:
- *   javac --release 17 -d build/bench src/medicare/dsa/*.java test/medicare/resources/FefoBenchmark.java
- *   java -cp build/bench medicare.resources.FefoBenchmark
+ * Đo riêng bước chọn hạn dùng gần nhất trên k nhóm thuốc giả lập.
+ * Lấy một nhóm khỏi min-heap mất O(log k), quét mảng chưa sắp xếp mất O(k) mỗi lần chọn.
+ * Chạy riêng từ thư mục gốc, vì Test.bat chỉ chạy các lớp có tên kết thúc bằng Test.
+ * javac --release 17 -d build/bench src/medicare/dsa/*.java test/medicare/resources/FefoBenchmark.java
+ * java -cp build/bench medicare.resources.FefoBenchmark
  */
 public final class FefoBenchmark {
     public static void main(String[] args) {
         int[] sizes = {1_000, 5_000, 20_000, 50_000};
-        for (int round = 0; round < 2; round++) { // round 0 warms up the JIT, round 1 is reported
+        for (int round = 0; round < 2; round++) { // Vòng đầu làm nóng JVM, vòng sau mới ghi kết quả.
             for (int k : sizes) {
                 int[] expiries = synthetic(k);
                 long t0 = System.nanoTime();
@@ -29,7 +28,9 @@ public final class FefoBenchmark {
         }
     }
 
-    /** Deterministic pseudo-random expiry day offsets (LCG), no java.util.Random needed. */
+    /**
+     * Sinh hạn dùng giả ngẫu nhiên bằng công thức đồng dư tuyến tính để có thể lặp lại đúng cùng bộ dữ liệu.
+     */
     static int[] synthetic(int k) {
         int[] a = new int[k];
         long x = 12345;
@@ -40,7 +41,7 @@ public final class FefoBenchmark {
         return a;
     }
 
-    /** Weighted checksum of pick order: identical orders give identical sums. */
+    /** Tổng kiểm tra có trọng số phụ thuộc vào thứ tự lấy thuốc. Hai dãy giống nhau cho cùng tổng. */
     static long heap(int[] expiries) {
         MinHeap<Integer> h = new MinHeap<>();
         for (int e : expiries) h.add(e);

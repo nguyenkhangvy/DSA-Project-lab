@@ -1,5 +1,8 @@
 package medicare.app;
 
+/**
+ * Viện chỉ cấp viện trợ không được thấy hồ sơ người nhận. Sau chuyển viện, mỗi nơi vẫn chỉ thấy hoạt động của mình.
+ */
 public class HospitalRecordsTest {
     public static void main(String[] args) throws Exception {
         Session s=new Session(null);

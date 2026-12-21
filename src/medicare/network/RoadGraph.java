@@ -1,10 +1,12 @@
 package medicare.network;
 
-/** Weighted undirected graph with handwritten linked adjacency lists. Vertices are 1..n. */
+/**
+ * Đồ thị vô hướng có trọng số. Mỗi đỉnh là một bệnh viện, mỗi cạnh mang số km. Đỉnh đánh số từ 1 đến n.
+ */
 final class RoadGraph {
     private static final int UNREACHABLE = Integer.MAX_VALUE;
 
-    /** One direction of a road. The next field links all roads leaving the same vertex. */
+    /** Một chiều của con đường. Trường next nối các cạnh cùng xuất phát từ một đỉnh. */
     private static final class Edge {
         final int to;
         final int km;
@@ -26,7 +28,7 @@ final class RoadGraph {
 
     int size() { return first.length - 1; }
 
-    /** Adds both directions in O(1) by inserting at the head of each list. */
+    /** Một đường hai chiều cần hai cạnh. Chèn vào đầu hai danh sách kề nên mất O(1). */
     void addRoad(int a, int b, int km) {
         check(a);
         check(b);
@@ -36,25 +38,34 @@ final class RoadGraph {
         first[b] = new Edge(a, km, first[b]);
     }
 
-    /** Dijkstra with a linear minimum scan. Time O(V^2 + E), extra space O(V). */
+    /**
+     * Dijkstra dùng duyệt tuyến tính để chọn đỉnh gần nhất. Với V đỉnh, E cạnh, thời gian O(V² + E),
+     * bộ nhớ phụ O(V).
+     */
     Paths shortestPaths(int source) {
         check(source);
         int n = size();
+        // distance lưu số km ngắn nhất đang biết. previous lưu đỉnh trước để dựng lại đường đi.
         int[] distance = new int[n + 1];
         int[] previous = new int[n + 1];
         boolean[] settled = new boolean[n + 1];
         for (int v = 1; v <= n; v++) distance[v] = UNREACHABLE;
+        // Ban đầu chỉ biết đường từ viện xuất phát đến chính nó dài 0 km.
         distance[source] = 0;
 
         for (int round = 0; round < n; round++) {
+            // Duyệt tuyến tính (linear scan) nghĩa là lần lượt xem từng đỉnh, giữ lại đỉnh chưa chốt
+            // có khoảng cách nhỏ nhất.
             int nearest = 0;
             for (int v = 1; v <= n; v++) {
                 if (!settled[v] && distance[v] != UNREACHABLE
                         && (nearest == 0 || distance[v] < distance[nearest])) nearest = v;
             }
-            if (nearest == 0) break; // Every remaining vertex is unreachable.
+            if (nearest == 0) break; // Không còn đường nào từ nguồn đến các đỉnh chưa xét.
+            // Các cạnh đều có trọng số dương nên không thể tìm đường ngắn hơn đến đỉnh vừa chọn.
             settled[nearest] = true;
             for (Edge e = first[nearest]; e != null; e = e.next) {
+                // Thử đi vòng qua nearest. Nếu tổng số km nhỏ hơn, cập nhật cả khoảng cách lẫn đường về.
                 int candidate = Math.addExact(distance[nearest], e.km);
                 if (candidate < distance[e.to]) {
                     distance[e.to] = candidate;
@@ -71,7 +82,7 @@ final class RoadGraph {
         }
     }
 
-    /** Distances and predecessors from one source. */
+    /** Lưu khoảng cách ngắn nhất và đỉnh đi ngay trước mỗi đích khi xuất phát từ cùng một nguồn. */
     static final class Paths {
         private final int[] distance;
         private final int[] previous;
@@ -85,9 +96,12 @@ final class RoadGraph {
 
         int distanceTo(int vertex) { return distance[vertex]; }
 
-        /** Follows predecessors back to the source, then fills the path from its end. */
+        /**
+         * Lần ngược qua các đỉnh trước để đếm số điểm, rồi điền từ cuối mảng để có đường đi từ nguồn tới đích.
+         */
         int[] pathTo(int target) {
             if (!reachable(target)) return null;
+            // Ví dụ đường H01 → H02 → H03. Lần ngược từ H03 sẽ gặp H02, H01 nên cần ba ô.
             int length = 0;
             for (int v = target; v != 0; v = previous[v]) length++;
             int[] path = new int[length];

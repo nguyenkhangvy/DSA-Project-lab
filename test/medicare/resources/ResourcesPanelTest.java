@@ -3,7 +3,7 @@ package medicare.resources;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/** Headless check: the panel builds and reflects service state without mutating it. */
+/** Dựng bảng không mở cửa sổ. Kiểm tra việc hiển thị không sửa trạng thái kho và giường. */
 public final class ResourcesPanelTest {
     private static void check(boolean ok, String what) {
         if (!ok) throw new AssertionError(what);

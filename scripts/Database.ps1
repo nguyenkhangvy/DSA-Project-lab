@@ -1,4 +1,4 @@
-# Local-only demo instance. The caller keeps this process alive for the app's lifetime.
+# MySQL chạy riêng trên máy để phục vụ bản demo. Giữ tiến trình này đến khi đóng ứng dụng.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $base = Join-Path (Get-Location) '.mysql-demo'

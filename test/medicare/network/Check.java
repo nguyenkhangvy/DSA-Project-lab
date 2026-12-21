@@ -1,6 +1,6 @@
 package medicare.network;
 
-/** Explicit checks that still run when the JVM is started without -ea. */
+/** Kiểm tra trực tiếp để vẫn phát hiện lỗi ngay cả khi chạy Java không có cờ -ea. */
 final class Check {
     private Check() {}
 

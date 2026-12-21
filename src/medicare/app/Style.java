@@ -4,6 +4,7 @@ import java.awt.*;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
+/** Các hàm tạo thành phần Swing dùng chung để mọi màn hình có cùng màu sắc, phông chữ và khoảng cách. */
 final class Style {
     static final Color INK = new Color(0x122748), BLUE = new Color(0x1B60D9),
             NAVY = new Color(0x102F5A), BG = new Color(0xF1F5FB), WHITE = Color.WHITE,
@@ -43,6 +44,7 @@ final class Style {
         p.setBorder(new EmptyBorder(12,16,12,16));
         return p;
     }
+    // Gắn phần xử lý vào nút qua Runnable để cùng một kiểu nút có thể thực hiện nhiều việc.
     static JButton button(String text, Color bg, Color fg, Runnable handler) {
         var b = new JButton(text) {
             @Override protected void paintComponent(Graphics g) {
@@ -58,6 +60,7 @@ final class Style {
     }
     static JButton action(String text, Runnable handler) { return button(text,BLUE,WHITE,handler); }
     static JButton secondary(String text, Runnable handler) { return button(text,WHITE,INK,handler); }
+    /** Các đối số đi thành cặp nhãn và ô nhập. Trả true khi bấm OK, false khi hủy hoặc đóng cửa sổ. */
     static boolean form(Component owner, String title, Object... pairs) {
         JPanel p = box(new BorderLayout(15,0));
         var names = box(new GridLayout(0,1,0,7));
@@ -73,7 +76,7 @@ final class Style {
         return JOptionPane.showConfirmDialog(owner,p,title,JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION;
     }
-    /** Apply the shell's spacing and fonts without changing the resource module's table models. */
+    /** Đồng bộ phông chữ và khoảng cách trên màn hình kho mà vẫn giữ nguyên dữ liệu bảng. */
     static void inventory(Container parent) {
         if (parent instanceof JTable table) {
             table.setRowHeight(27); table.setFont(font(13,false));

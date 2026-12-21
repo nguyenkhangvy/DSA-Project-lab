@@ -3,6 +3,7 @@ package medicare.reception;
 import java.io.*;
 import java.time.LocalDateTime;
 
+/** Kiểm tra CCCD, sửa triệu chứng, chuyển khoa, quay lại và tính nhất quán sau khi đọc bản lưu. */
 public class ReceptionTest {
     private static void rejected(Runnable operation) {
         try { operation.run(); throw new AssertionError("Should have been rejected"); }

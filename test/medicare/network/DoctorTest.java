@@ -3,9 +3,9 @@ package medicare.network;
 import java.time.LocalDateTime;
 import medicare.network.NetworkService.Assignment;
 
-/** Duty shifts, fair selection, borrowing and return. */
+/** Kiểm tra ca trực, phân công công bằng, mượn và trả bác sĩ. */
 public final class DoctorTest {
-    /** Doctor IDs run by hospital, department, shift and slot: H01 D01 morning is 1 and 2. */
+    /** Mã bác sĩ xếp theo viện, khoa, ca rồi vị trí. Hai bác sĩ ca sáng khoa D01 tại H01 có mã 1 và 2. */
     private static final LocalDateTime MORNING = LocalDateTime.of(2026, 12, 20, 8, 0);
 
     public static void main(String[] args) {
@@ -79,7 +79,7 @@ public final class DoctorTest {
         NetworkService s = new NetworkService();
         Check.equal(1, local(s, 1, 1, MORNING), "First");
         s.release(1, true, MORNING.plusMinutes(5));
-        // Doctor 2 now has fewer cases and will be released later than doctor 1.
+        // Bác sĩ 2 đã khám ít lượt hơn nhưng sẽ rảnh muộn hơn bác sĩ 1.
         Check.equal(2, local(s, 1, 1, MORNING.plusMinutes(6)), "Zero cases wins");
         s.release(2, false, MORNING.plusMinutes(30));
         Check.equal(2, local(s, 1, 1, MORNING.plusMinutes(31)), "Count beats idle time");
@@ -143,7 +143,7 @@ public final class DoctorTest {
 
     private static void borrowUsesNearestDonorAndReturnsHome() {
         NetworkService s = new NetworkService();
-        // H02 is the nearest hospital to H01. Its first D01 morning doctor is 31.
+        // H02 gần H01 nhất. Bác sĩ đầu tiên của khoa D01 ca sáng ở H02 có mã 31.
         Assignment a = s.borrow(1, 1, MORNING);
         Check.equal(new Assignment(31, 2, 1, 1), a, "Borrowed doctor");
         Check.equal(a, s.assignmentOf(31), "Active assignment");

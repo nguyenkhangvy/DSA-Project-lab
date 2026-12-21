@@ -6,7 +6,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-/** An adjustable simulation clock anchored to real time. No system clock changes. */
+/** Đồng hồ mô phỏng lấy mốc từ giờ máy. Chỉnh giờ ở đây không làm đổi đồng hồ Windows. */
 public final class ClinicClock {
     private LocalDateTime anchor, real;
     private boolean paused;
@@ -15,11 +15,13 @@ public final class ClinicClock {
         anchor = real = realTime();
     }
     public static LocalDateTime realTime() { return LocalDateTime.now().withNano(0); }
+    /** Khi tạm dừng, trả mốc đã chọn. Khi chạy, cộng số giây thực đã trôi qua kể từ lúc đặt mốc. */
     public LocalDateTime now() {
         return paused ? anchor : anchor.plusSeconds(Math.max(0, Duration.between(real, realTime()).toSeconds()));
     }
     public boolean paused() { return paused; }
 
+    // Không cho quay ngược qua sự kiện đã xử lý vì giường và thuốc có thể đã được cấp lại.
     public void set(LocalDateTime value, boolean pause, LocalDateTime floor) {
         if (value.isBefore(floor)) throw new IllegalArgumentException("Cannot go before the latest saved event: " + floor);
         if (value.getYear() > 9900) throw new IllegalArgumentException("Date out of range.");

@@ -2,6 +2,7 @@ package medicare.reception;
 
 import java.time.LocalDateTime;
 
+/** Kiểm tra quy tắc gọi bệnh nhân và các mốc cảnh báo của hàng đợi. */
 public final class WaitingRoomTest {
     public static void main(String[] args) {
         var t = LocalDateTime.of(2026, 12, 20, 8, 0);

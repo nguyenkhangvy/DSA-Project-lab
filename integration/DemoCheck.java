@@ -9,6 +9,9 @@ import javax.swing.JButton;
 import medicare.store.Database;
 import medicare.reception.Reception.Stage;
 
+/**
+ * Chạy thử hệ thống theo hai cách. Preview thao tác trên Swing với dữ liệu tạm, Verify kiểm tra lưu và mở lại MySQL.
+ */
 public final class DemoCheck {
     private static JButton button(java.awt.Container parent, String text) {
         for (var child : parent.getComponents()) {
@@ -59,6 +62,7 @@ public final class DemoCheck {
         try { view.paint(g); } finally { g.dispose(); }
         ImageIO.write(img,"png",new File("build/"+file+".png"));
     }
+    // Tự điền hộp thoại theo tên cửa sổ để kiểm tra cùng một luồng nhiều lần mà không cần bấm tay.
     private static void respond(javax.swing.JDialog d, Clinic c) throws java.io.IOException {
         var pane=find(d,javax.swing.JOptionPane.class,0);
         if (pane==null) return;
@@ -149,8 +153,9 @@ public final class DemoCheck {
         pane.setValue(javax.swing.JOptionPane.OK_OPTION);
         d.dispose();
     }
+    // Đi qua các nút giống nhân viên sử dụng ứng dụng. Mỗi assert kiểm tra kết quả ngay sau hành động.
     private static void exercise(Desktop frame, Clinic c) throws java.io.IOException {
-        // Only dismiss messages created in this isolated JVM, never OS dialogs.
+        // Chỉ đóng hộp thoại do cửa sổ thử nghiệm này tạo ra, không tác động đến cửa sổ khác của hệ điều hành.
         var dismiss = new javax.swing.Timer(120,e -> {
             for (var w : frame.getOwnedWindows())
                 if (w instanceof javax.swing.JDialog d && d.isVisible()) {
@@ -365,6 +370,7 @@ public final class DemoCheck {
             });
             return;
         }
+        // Chỉ dùng cấu hình kiểm thử riêng, không ghi dữ liệu giả vào phiên demo của người dùng.
         Path config = Path.of(".mysql-demo/check.local.properties");
         try (var db = new Database(config)) {
             Session s = new Session(db);

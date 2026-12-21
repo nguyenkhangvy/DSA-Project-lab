@@ -7,6 +7,9 @@ import medicare.dsa.DynamicArray;
 import static medicare.app.Clinic.LEVELS;
 import static medicare.app.Style.*;
 
+/**
+ * Bảng Swing dùng chung cho các lượt khám, hồ sơ và lịch sử. Mỗi dòng có mã thật riêng, độc lập với vị trí hiển thị.
+ */
 final class VisitTable extends JTable {
     private record Row(int id, String[] columns) {}
     private static final class Rows extends AbstractTableModel {
@@ -22,6 +25,7 @@ final class VisitTable extends JTable {
     private int waitColumn = -1;
     private boolean hasAlerts;
     private int frame;
+    // Vẽ riêng dấu chấm than để khi lắc biểu tượng, số phút chờ vẫn đứng yên.
     private final Icon warning = new Icon() {
         public int getIconWidth() { return 26; }
         public int getIconHeight() { return 24; }
@@ -39,6 +43,7 @@ final class VisitTable extends JTable {
             g.dispose();
         }
     };
+    // Chỉ vẽ lại cột thời gian chờ trong vùng đang thấy. Không chạy lại việc sắp xếp heap cho mỗi khung hình.
     private final Timer shake = new Timer(40, e -> {
         if (!isShowing() || !hasAlerts || waitColumn < 0) return;
         frame = (frame + 1) % 48;
@@ -47,6 +52,7 @@ final class VisitTable extends JTable {
         Rectangle column = getCellRect(0,waitColumn,true);
         repaint(column.x,area.y,column.width,area.height);
     });
+    // Dừng bộ hẹn giờ khi ẩn bảng hoặc không có ai chờ quá ngưỡng.
     private void syncAlerts() {
         if (hasAlerts && isShowing()) shake.start();
         else { shake.stop(); frame = 0; }
@@ -82,6 +88,8 @@ final class VisitTable extends JTable {
                         l.setFont(font(13,true)); l.setText("●  " + text);
                     }
                 }
+                // Swing dùng lại cùng một nhãn cho nhiều ô. Xóa hình cũ để dấu cảnh báo không xuất
+                // hiện nhầm ở dòng tiếp theo.
                 l.setIcon(null);
                 if (c == waitColumn && text.startsWith("! ")) {
                     l.setIcon(warning);
@@ -96,6 +104,7 @@ final class VisitTable extends JTable {
         int i = getSelectedRow();
         return i < 0 || i >= model.rows.size() ? -1 : model.rows.get(i).id();
     }
+    // Chọn và cuộn tới đúng mã sau khi chuyển khoa, kể cả khi bệnh nhân nằm ngoài vùng đang nhìn thấy.
     void reveal(int id) {
         clearSelection();
         for (int i=0; i<model.rows.size(); i++) {
@@ -105,6 +114,7 @@ final class VisitTable extends JTable {
             return;
         }
     }
+    // Ghi nhớ mã đã chọn trước khi xóa các dòng hiển thị. finish sẽ tìm lại mã đó nếu còn trong bảng.
     void begin(String... headers) {
         selected = selectedId();
         model.headers = headers;

@@ -2,6 +2,9 @@ package medicare.app;
 
 import medicare.reception.Reception.Stage;
 
+/**
+ * Lấp kín 30 giường, thử chuyển viện và kiểm tra thứ tự cấp giường khi nhiều bệnh nhân xuất viện cùng lúc.
+ */
 public final class CascadeTest {
     public static void main(String[] args) throws Exception {
         var c = new Clinic();

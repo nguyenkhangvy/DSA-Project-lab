@@ -22,7 +22,9 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import medicare.dsa.DynamicArray;
 
-/** Read-only view of the doctor roster, road map and donor routes. It never reserves anyone. */
+/**
+ * Hiển thị lịch trực, đường đi và nơi có thể viện trợ. Xem trước tuyến đường không làm bác sĩ chuyển sang bận.
+ */
 public final class NetworkPanel extends JPanel {
     private static final long serialVersionUID = 1L;
 
@@ -101,7 +103,7 @@ public final class NetworkPanel extends JPanel {
         add(rosterCard(), BorderLayout.CENTER);
     }
 
-    /** Shows one hospital at the supplied application time. Filters keep their selection. */
+    /** Cập nhật theo bệnh viện và giờ mô phỏng, giữ nguyên các bộ lọc người dùng đang chọn. */
     public void refresh(int hospital, LocalDateTime now) {
         if (hospital < 1 || hospital > NetworkService.HOSPITALS) {
             throw new IllegalArgumentException("Unknown hospital " + hospital);
@@ -162,6 +164,7 @@ public final class NetworkPanel extends JPanel {
         renderRoster();
     }
 
+    // Tính lại tuyến và số bác sĩ rảnh khi đổi khoa yêu cầu hoặc viện đích.
     private void renderRoute() {
         int aid = aidDepartment.getSelectedIndex() + 1;
         boolean[] eligible = service.doctorDonors(hospital, aid, now);
@@ -193,11 +196,12 @@ public final class NetworkPanel extends JPanel {
         map.show(hospital, route == null ? new int[0] : route.path(), eligible, captions);
     }
 
+    // Danh sách này hiển thị từng người. Bảng viện trợ bên cạnh chỉ cần tổng số người rảnh theo viện.
     private void renderRoster() {
         Shift shift = Shift.at(now);
         int wanted = department.getSelectedIndex();
         DynamicArray<String[]> rows = new DynamicArray<>();
-        // Visiting doctors first, then the home roster in ID order.
+        // Hiện bác sĩ đến viện trợ trước, sau đó đến bác sĩ của viện theo thứ tự mã.
         for (int id = 1; id <= NetworkService.DOCTORS; id++) {
             Doctor d = service.doctor(id);
             if (d.hospital != hospital && d.serving == hospital
@@ -206,7 +210,7 @@ public final class NetworkPanel extends JPanel {
         for (int id = 1; id <= NetworkService.DOCTORS; id++) {
             Doctor d = service.doctor(id);
             if (d.hospital != hospital || wanted != 0 && d.department != wanted) continue;
-            // Overtime doctors stay visible while they are with a patient.
+            // Bác sĩ hết ca nhưng đang khám vẫn phải xuất hiện để nhân viên theo dõi.
             if (duty.isSelected() && !d.onDuty(shift) && d.serving == 0) continue;
             rows.add(rosterRow(d, shift));
         }
@@ -228,6 +232,7 @@ public final class NetworkPanel extends JPanel {
         };
     }
 
+    // Bác sĩ viện khác đang làm ở đây và bác sĩ của viện này đang đi hỗ trợ là hai trạng thái ngược nhau.
     private String status(Doctor d, Shift shift) {
         if (d.hospital != hospital) return "Visiting from " + code(d.hospital);
         if (d.serving != 0 && d.serving != d.hospital) return "On loan to " + code(d.serving);
@@ -298,7 +303,7 @@ public final class NetworkPanel extends JPanel {
         return pane;
     }
 
-    /** Colors reinforce the status words. They are never the only signal. */
+    /** Màu giúp đọc nhanh, chữ cho biết chính xác trạng thái. */
     private static final class StatusRenderer extends DefaultTableCellRenderer {
         private static final long serialVersionUID = 1L;
 

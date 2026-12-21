@@ -11,9 +11,9 @@ import medicare.dsa.DynamicArray;
 import medicare.dsa.MinHeap;
 
 /**
- * M3: pharmacy inventory (FEFO min-heap per hospital and medicine) and shared beds
- * (lowest free bed, priority waiting heap, global discharge event heap).
- * All time comes from the caller. No clock, no JDBC, no Java collections.
+ * Quản lý kho thuốc và giường của từng bệnh viện. Mỗi loại thuốc có một min-heap theo hạn dùng.
+ * Giường trống được cấp theo số nhỏ nhất. Hàng chờ và lịch xuất viện dùng hai heap có tiêu chí khác nhau.
+ * Lớp gọi cung cấp giờ mô phỏng. Lớp này chỉ xử lý dữ liệu trong bộ nhớ.
  */
 public final class ResourceService {
     public static final int HOSPITALS = 5;
@@ -22,19 +22,19 @@ public final class ResourceService {
     public static final int MEDICINES = 30;
     public static final int BEDS = 30;
     private static final int FORMAT = 0x4D330001;
-    /** Longest accepted stay. Keeps LocalDateTime.plusDays far from overflow. */
+    /** Giới hạn số ngày nằm viện để phép cộng ngày không vượt phạm vi LocalDateTime. */
     public static final int MAX_STAY_DAYS = 36_500;
 
     public record Item(int medicineId, int quantity) {}
     public record Disease(int id, String name, int stayDays, Item[] items) {}
     public record Discharge(int visitId, int hospital, int bed, LocalDateTime at) {}
 
-    /** Additional read-only views (not part of the frozen contract, safe to ignore). */
+    /** Các bản ghi chỉ dùng để xem thông tin, tránh cho giao diện sửa trực tiếp dữ liệu bên trong. */
     public record Allocation(int visitId, int hospital, int bed, LocalDateTime at) {}
     public record Batch(LocalDate expiry, int quantity) {}
     public record Waiting(int visitId, int priority, LocalDateTime requestedAt, int days) {}
 
-    // ---------------------------------------------------------------- catalog
+    // Danh mục bệnh, thuốc và đơn thuốc giả lập
 
     private static final String[] MEDICINE_NAMES = {
         "Febrinol", "Calmarin", "Pectoryl", "Gastrolin", "Hydrazel",
@@ -47,39 +47,41 @@ public final class ResourceService {
 
     private static final Disease[] CATALOG = buildCatalog();
 
+    // Mỗi cặp số mô tả mã thuốc và số lượng. Ví dụ (1, 20) là 20 đơn vị thuốc số 1.
     private static Item[] items(int... pairs) {
         Item[] result = new Item[pairs.length / 2];
         for (int i = 0; i < result.length; i++) result[i] = new Item(pairs[2 * i], pairs[2 * i + 1]);
         return result;
     }
 
+    // Mỗi khoa có năm bệnh giả lập. Số ngày bằng 0 nghĩa là ngoại trú.
     private static Disease[] buildCatalog() {
         Disease[] d = new Disease[DEPARTMENTS * DISEASES_PER_DEPARTMENT];
-        // D01 General Medicine
+        // D01 Nội tổng quát
         d[0] = new Disease(1, "Grey Mist Fever", 0, items(1, 20));
         d[1] = new Disease(2, "Copper Throat Syndrome", 0, items(3, 6, 28, 4));
         d[2] = new Disease(3, "Hollow Stomach Disorder", 2, items(4, 8, 5, 3, 26, 2));
         d[3] = new Disease(4, "Pale Lantern Fatigue", 3, items(27, 10, 2, 4));
         d[4] = new Disease(5, "Drifting Chill Infection", 5, items(1, 12, 29, 6, 26, 4));
-        // D02 Cardiology
+        // D02 Tim mạch
         d[5] = new Disease(6, "Flutterbeat Murmur", 0, items(7, 10));
         d[6] = new Disease(7, "Amber Pulse Strain", 0, items(8, 14, 9, 7));
         d[7] = new Disease(8, "Ironvein Pressure", 2, items(8, 10, 10, 5));
         d[8] = new Disease(9, "Silent Valve Echo", 4, items(6, 8, 7, 6, 26, 3));
         d[9] = new Disease(10, "Crimson Chamber Fatigue", 6, items(6, 12, 10, 6, 27, 6));
-        // D03 Neurology
+        // D03 Thần kinh
         d[10] = new Disease(11, "Whisper Ache", 0, items(13, 8));
         d[11] = new Disease(12, "Static Sleep Pattern", 0, items(15, 7, 11, 5));
         d[12] = new Disease(13, "Glass Nerve Tingle", 1, items(12, 6, 28, 4));
         d[13] = new Disease(14, "Spiral Balance Drift", 3, items(14, 9, 11, 6));
         d[14] = new Disease(15, "Fading Signal Syndrome", 5, items(14, 12, 12, 8, 26, 4));
-        // D04 Pediatrics
+        // D04 Nhi
         d[15] = new Disease(16, "Sparrow Cough", 0, items(16, 6, 17, 4));
         d[16] = new Disease(17, "Bubble Rash", 0, items(20, 5));
         d[17] = new Disease(18, "Little Ear Hum", 0, items(19, 4, 17, 3));
         d[18] = new Disease(19, "Sleepy Sprout Fever", 2, items(17, 6, 18, 8, 26, 2));
         d[19] = new Disease(20, "Paper Bone Weakness", 4, items(18, 10, 21, 6));
-        // D05 Orthopedics
+        // D05 Chấn thương chỉnh hình
         d[20] = new Disease(21, "Creaking Knee Syndrome", 0, items(23, 10));
         d[21] = new Disease(22, "Stiff Willow Back", 0, items(24, 8, 22, 6));
         d[22] = new Disease(23, "Hairline Branch Fracture", 3, items(25, 6, 21, 8, 28, 4));
@@ -88,9 +90,9 @@ public final class ResourceService {
         return d;
     }
 
-    // ---------------------------------------------------------------- state classes
+    // Dữ liệu trong kho và tại khu điều trị
 
-    /** Mutable quantity, immutable heap key (expiry). Changing quantity never breaks heap order. */
+    /** Số lượng có thể thay đổi, hạn dùng là khóa cố định. Trừ số lượng không làm sai thứ tự heap. */
     private static final class Lot implements Comparable<Lot> {
         final LocalDate expiry;
         int quantity;
@@ -111,6 +113,7 @@ public final class ResourceService {
             this.visitId = visitId; this.priority = priority; this.requestedAt = requestedAt;
             this.seq = seq; this.days = days;
         }
+        // Người cần giường khẩn hơn được xét trước. Nếu hòa thì so thời điểm yêu cầu rồi đến số thứ tự.
         public int compareTo(WaitEntry o) {
             if (priority != o.priority) return priority < o.priority ? -1 : 1;
             int c = requestedAt.compareTo(o.requestedAt);
@@ -125,6 +128,7 @@ public final class ResourceService {
         Event(LocalDateTime at, int hospital, int bed, int visitId) {
             this.at = at; this.hospital = hospital; this.bed = bed; this.visitId = visitId;
         }
+        // Khi nhiều người xuất viện cùng lúc, xử lý theo mã viện rồi số giường để kết quả lặp lại được.
         public int compareTo(Event o) {
             int c = at.compareTo(o.at);
             if (c != 0) return c;
@@ -133,6 +137,7 @@ public final class ResourceService {
         }
     }
 
+    // Mỗi viện có một khu giường dùng chung giữa các khoa. Cùng số giường ở hai viện là hai chỗ khác nhau.
     private static final class Ward {
         final int[] occupant = new int[BEDS + 1];
         final LocalDateTime[] admittedAt = new LocalDateTime[BEDS + 1];
@@ -142,6 +147,7 @@ public final class ResourceService {
 
     private Shelf[] shelves;
     private Ward[] wards;
+    // Gốc heap là lượt xuất viện sớm nhất trên toàn mạng. Không cần quét từng giường mỗi lần nhảy giờ.
     private MinHeap<Event> events;
     private DynamicArray<Discharge> pendingDischarges;
     private DynamicArray<Allocation> pendingAllocations;
@@ -164,7 +170,7 @@ public final class ResourceService {
         nextSeq = 1;
     }
 
-    // ---------------------------------------------------------------- validation
+    // Kiểm tra đầu vào trước khi truy cập mảng
 
     private static void checkHospital(int h) {
         if (h < 1 || h > HOSPITALS) throw new IllegalArgumentException("Unknown hospital " + h);
@@ -186,11 +192,15 @@ public final class ResourceService {
     private Shelf shelf(int h, int m) {
         checkHospital(h);
         checkMedicine(m);
+        // Trải hai chỉ số thành một. Ví dụ viện 2, thuốc 3 nằm ở ô 32 vì viện đầu chiếm 30 ô.
         return shelves[(h - 1) * MEDICINES + (m - 1)];
     }
 
-    // ---------------------------------------------------------------- catalog API
+    // Tra cứu danh mục
 
+    /**
+     * Lấy đúng năm bệnh của khoa để hiển thị trong Complete exam. Trả bản sao để giao diện không sửa danh mục.
+     */
     public Disease[] diseases(int department) {
         if (department < 1 || department > DEPARTMENTS)
             throw new IllegalArgumentException("Unknown department " + department);
@@ -200,7 +210,7 @@ public final class ResourceService {
         return result;
     }
 
-    /** Lookup by disease ID 1..25. */
+    /** Tra bệnh theo mã từ 1 đến 25. */
     public Disease disease(int diseaseId) {
         if (diseaseId < 1 || diseaseId > CATALOG.length)
             throw new IllegalArgumentException("Unknown disease " + diseaseId);
@@ -218,7 +228,9 @@ public final class ResourceService {
         return MEDICINE_NAMES[medicineId - 1];
     }
 
-    /** Medicine ID by exact name, case-insensitive; 0 if unknown. Linear scan of 30 names. */
+    /**
+     * Duyệt lần lượt 30 tên thuốc, so khớp toàn bộ tên không phân biệt hoa thường. Trả 0 nếu không tìm thấy.
+     */
     public int medicineId(String name) {
         if (name == null) return 0;
         String n = name.trim();
@@ -226,9 +238,12 @@ public final class ResourceService {
         return 0;
     }
 
-    // ---------------------------------------------------------------- pharmacy
+    // Nhập, chuyển và cấp thuốc
 
-    /** Import: merge with an existing lot of the same expiry, else add a new lot. O(k) scan + O(log k) insert. */
+    /**
+     * Với k nhóm hạn dùng, tìm nhóm trùng hạn mất O(k). Nếu chưa có, thêm vào heap mất O(log k) khi
+     * không phải nới mảng.
+     */
     public void receive(int hospital, int medicineId, int quantity, LocalDate expiry) {
         Shelf s = shelf(hospital, medicineId);
         need(expiry, "expiry");
@@ -237,6 +252,7 @@ public final class ResourceService {
         addLot(s, expiry, quantity);
     }
 
+    // Nếu cùng hạn dùng, cộng dồn số lượng. Heap chỉ giúp tìm hạn gần nhất nên tìm một hạn bất kỳ vẫn phải duyệt.
     private static void addLot(Shelf s, LocalDate expiry, int quantity) {
         for (int i = 0; i < s.lots.size(); i++) {
             Lot lot = s.lots.get(i);
@@ -254,7 +270,7 @@ public final class ResourceService {
         return sum;
     }
 
-    /** Usable units: expiry on or after day (usable through the printed date). */
+    /** Thuốc còn dùng được trong ngày ghi trên bao bì. Chỉ loại các nhóm có hạn trước ngày đang xét. */
     public int stock(int hospital, int medicineId, LocalDate day) {
         Shelf s = shelf(hospital, medicineId);
         need(day, "day");
@@ -266,11 +282,14 @@ public final class ResourceService {
         return (int) sum;
     }
 
-    /** Pops expired lots from the heap top; they are always the minimum expiries. */
+    /** Hạn gần nhất nằm ở gốc. Lấy bỏ từng nhóm quá hạn cho tới khi gốc còn dùng được hoặc heap rỗng. */
     private static void purgeExpired(Shelf s, LocalDate day) {
         while (!s.lots.isEmpty() && s.lots.peek().expiry.isBefore(day)) s.discarded += s.lots.poll().quantity;
     }
 
+    /**
+     * Chuyển thuốc giữa hai viện theo FEFO. Kiểm tra đủ hàng và sức chứa của kiểu số trước khi đụng vào kho.
+     */
     public boolean transfer(int from, int to, int medicineId, int quantity, LocalDate day) {
         Shelf source = shelf(from, medicineId);
         Shelf target = shelf(to, medicineId);
@@ -286,17 +305,19 @@ public final class ResourceService {
             int take = Math.min(left, top.quantity);
             top.quantity -= take;
             if (top.quantity == 0) source.lots.poll();
+            // Giữ nguyên hạn gốc khi chuyển viện. Không được coi ngày chuyển là hạn dùng mới.
             addLot(target, top.expiry, take);
             left -= take;
         }
         return true;
     }
 
-    /** Atomic: validates the whole prescription first, then consumes FEFO. */
+    /** Kiểm tra đủ toàn bộ đơn trước khi trừ kho. FEFO nghĩa là thuốc hết hạn sớm hơn được cấp trước. */
     public boolean dispense(int hospital, Item[] items, LocalDate day) {
         checkHospital(hospital);
         need(items, "items");
         need(day, "day");
+        // Gộp các dòng trùng mã rồi mới so với tồn kho. Ví dụ hai dòng cần 6 và 5 thì tồn 10 vẫn thiếu.
         long[] required = new long[MEDICINES + 1];
         for (int i = 0; i < items.length; i++) {
             Item it = need(items[i], "item");
@@ -310,6 +331,7 @@ public final class ResourceService {
             if (required[m] == 0) continue;
             Shelf s = shelf(hospital, m);
             purgeExpired(s, day);
+            // Có thể phải lấy từ nhiều nhóm hạn. Mỗi vòng dùng tối đa số còn thiếu hoặc số còn trong nhóm đầu.
             int left = (int) required[m];
             while (left > 0) {
                 Lot top = s.lots.peek();
@@ -322,9 +344,10 @@ public final class ResourceService {
         return true;
     }
 
-    /** Lots in FEFO order (including expired ones still on the shelf). */
+    /** Liệt kê các nhóm theo hạn gần nhất trước, kể cả nhóm đã hết hạn chưa được dọn. */
     public Batch[] batches(int hospital, int medicineId) {
         Shelf s = shelf(hospital, medicineId);
+        // Xem kho bằng một heap phụ vì poll trên heap thật sẽ làm mất thuốc.
         MinHeap<Lot> copy = new MinHeap<>();
         for (int i = 0; i < s.lots.size(); i++) copy.add(s.lots.get(i));
         Batch[] result = new Batch[copy.size()];
@@ -335,12 +358,12 @@ public final class ResourceService {
         return result;
     }
 
-    /** Units already discarded because they expired. */
+    /** Tổng số đơn vị đã loại vì hết hạn, tích lũy qua nhiều lần nhập. */
     public long discarded(int hospital, int medicineId) {
         return shelf(hospital, medicineId).discarded;
     }
 
-    // ---------------------------------------------------------------- beds
+    // Cấp giường và xử lý xuất viện
 
     public int freeBeds(int hospital) {
         checkHospital(hospital);
@@ -350,9 +373,9 @@ public final class ResourceService {
     }
 
     /**
-     * Returns the assigned bed 1..30, or 0 if queued. Due discharges up to now are processed first and
-     * are still returned by the next advanceTo. Re-admitting a visit already in a bed or queue at the same
-     * hospital returns the same result without duplicating it.
+     * Trả số giường từ 1 đến 30 hoặc 0 khi phải chờ. Xử lý lượt đến hạn xuất viện trước khi tìm giường.
+     * Các lượt vừa xuất viện được giữ lại để advanceTo trả về. Gọi lại cho cùng lượt tại cùng viện
+     * không cấp thêm giường.
      */
     public int admit(int hospital, int visitId, int priority, int days, LocalDateTime now) {
         checkHospital(hospital);
@@ -362,6 +385,7 @@ public final class ResourceService {
         need(now, "time");
         process(now);
         for (int h = 1; h <= HOSPITALS; h++) {
+            // Kiểm tra toàn mạng để một lượt không đồng thời chiếm hai giường hoặc nằm ở hai hàng chờ.
             int bed = findBed(h, visitId);
             boolean waiting = findWaiting(h, visitId);
             if (bed == 0 && !waiting) continue;
@@ -374,10 +398,12 @@ public final class ResourceService {
             place(hospital, bed, visitId, days, now);
             return bed;
         }
+        // Hết giường thì lưu thời gian yêu cầu và số ngày cần nằm. Lúc này chưa tính ngày xuất viện.
         w.waiting.add(new WaitEntry(visitId, priority, now, nextSeq++, days));
         return 0;
     }
 
+    /** Khi chuyển viện để lấy giường, dựng lại heap chờ của viện cũ và bỏ qua đúng lượt được chuyển. */
     public boolean removeWaiting(int hospital, int visitId) {
         checkHospital(hospital);
         Ward w = wards[hospital];
@@ -392,7 +418,10 @@ public final class ResourceService {
         return found;
     }
 
-    /** All discharges due up to now, chronological, including cascades from automatic bed reuse. */
+    /**
+     * Lấy các lượt đã xuất viện theo thời gian, kể cả bệnh nhân vừa nhận lại giường rồi xuất viện
+     * trong cùng lần nhảy giờ.
+     */
     public Discharge[] advanceTo(LocalDateTime now) {
         need(now, "time");
         process(now);
@@ -402,7 +431,9 @@ public final class ResourceService {
         return result;
     }
 
-    /** Queued patients that received a bed since the last call, chronological. Drains the buffer. */
+    /**
+     * Lấy những bệnh nhân từ hàng chờ đã nhận giường theo thời gian, sau đó làm rỗng bộ đệm để tránh ghi hai lần.
+     */
     public Allocation[] takeAllocations() {
         Allocation[] result = new Allocation[pendingAllocations.size()];
         for (int i = 0; i < result.length; i++) result[i] = pendingAllocations.get(i);
@@ -410,6 +441,7 @@ public final class ResourceService {
         return result;
     }
 
+    /** Tiến thời gian đến now. Lặp cho tới khi sự kiện đầu tiên còn lại nằm sau mốc cần xử lý. */
     private void process(LocalDateTime now) {
         if (processedTo != null && now.isBefore(processedTo))
             throw new IllegalArgumentException("Time cannot move behind " + processedTo);
@@ -418,11 +450,14 @@ public final class ResourceService {
         while (!events.isEmpty() && !events.peek().at.isAfter(now)) {
             Event e = events.poll();
             Ward w = wards[e.hospital];
+            // Bỏ qua lịch cũ nếu giường đã đổi người hoặc đổi hạn xuất viện.
             if (w.occupant[e.bed] != e.visitId || !e.at.equals(w.dueAt[e.bed])) continue;
             w.occupant[e.bed] = 0;
             w.admittedAt[e.bed] = null;
             w.dueAt[e.bed] = null;
             pendingDischarges.add(new Discharge(e.visitId, e.hospital, e.bed, e.at));
+            // Cấp lại giường đúng lúc nó trống. Nếu nhảy từ ngày 1 đến ngày 10, người nhận giường ngày
+            // 2 có thể đã ra viện ngày 4.
             fillFromQueue(e.hospital, e.at);
         }
         processedTo = now;
@@ -439,6 +474,7 @@ public final class ResourceService {
         }
     }
 
+    // Ngày xuất viện tính từ lúc nhận giường. Đưa sự kiện mới vào heap để lần nhảy giờ tiếp theo xử lý.
     private void place(int hospital, int bed, int visitId, int days, LocalDateTime at) {
         Ward w = wards[hospital];
         LocalDateTime due = at.plusDays(days);
@@ -448,6 +484,7 @@ public final class ResourceService {
         events.add(new Event(due, hospital, bed, visitId));
     }
 
+    // Duyệt từ giường 1 tới 30. Gặp ô trống đầu tiên là có ngay số giường nhỏ nhất còn dùng được.
     private static int lowestFreeBed(Ward w) {
         for (int b = 1; b <= BEDS; b++) if (w.occupant[b] == 0) return b;
         return 0;
@@ -464,7 +501,7 @@ public final class ResourceService {
         return false;
     }
 
-    /** Bed of a visit at a hospital, 0 if none. */
+    /** Trả số giường của lượt khám tại viện đang xét hoặc 0 nếu chưa có giường. */
     public int bedOf(int hospital, int visitId) {
         checkHospital(hospital);
         return findBed(hospital, visitId);
@@ -493,7 +530,7 @@ public final class ResourceService {
         return wards[hospital].waiting.size();
     }
 
-    /** Waiting list in service order (heap copy drained). */
+    /** Sao chép heap rồi lấy từng phần tử để xem đúng thứ tự chờ mà không thay đổi hàng thật. */
     public Waiting[] waiting(int hospital) {
         checkHospital(hospital);
         MinHeap<WaitEntry> q = wards[hospital].waiting;
@@ -507,13 +544,14 @@ public final class ResourceService {
         return result;
     }
 
-    // ---------------------------------------------------------------- persistence
+    // Ghi và khôi phục trạng thái
 
     public void writeTo(DataOutput out) throws IOException {
         out.writeInt(FORMAT);
         for (int i = 0; i < shelves.length; i++) {
             Shelf s = shelves[i];
-            // Old saves used a nonnegative int. Only large lifetime counts need the extension.
+            // Bản cũ dùng số nguyên 32 bit không âm. Chỉ dùng định dạng mở rộng khi tổng số thuốc đã
+            // bỏ vượt giới hạn này.
             if (s.discarded <= Integer.MAX_VALUE) out.writeInt((int)s.discarded);
             else { out.writeInt(-1); out.writeLong(s.discarded); }
             out.writeInt(s.lots.size());
@@ -563,7 +601,7 @@ public final class ResourceService {
         }
     }
 
-    /** Reads into a fresh instance first; on failure the current state is unchanged. */
+    /** Đọc vào đối tượng tạm để lỗi giữa chừng không làm hỏng dữ liệu đang dùng. */
     public void readFrom(DataInput in) throws IOException {
         prepareRestore(in).run();
     }
@@ -611,6 +649,7 @@ public final class ResourceService {
         }
     }
 
+    // Dựng lại từng kệ, giường, hàng chờ và sự kiện. Kiểm tra số lượng và phạm vi trước khi sử dụng.
     private void load(DataInput in) throws IOException {
         if (in.readInt() != FORMAT) throw new IOException("Unknown resources checkpoint format");
         for (int i = 0; i < shelves.length; i++) {
@@ -636,6 +675,7 @@ public final class ResourceService {
                 w.occupant[b] = visit;
                 w.admittedAt[b] = time(in);
                 w.dueAt[b] = time(in);
+                // Mỗi giường có người tạo lại đúng một mốc xuất viện trong heap sau khi mở lại chương trình.
                 events.add(new Event(w.dueAt[b], h, b, visit));
             }
             int n = count(in, 10_000_000);

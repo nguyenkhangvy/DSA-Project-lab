@@ -1,6 +1,6 @@
 package medicare.network;
 
-/** Shortest paths on the fixed road map and on small custom graphs. */
+/** Kiểm tra đường ngắn nhất trên bản đồ thật của ứng dụng và các đồ thị nhỏ tự tạo. */
 public final class RoutingTest {
     private static final NetworkService SERVICE = new NetworkService();
 
@@ -41,7 +41,7 @@ public final class RoutingTest {
     }
 
     private static void equalDistanceChoosesLowestHospital() {
-        // H04 reaches both H02 (direct 6) and H03 (4-5-3 = 6).
+        // Từ H04 đi thẳng đến H02 hoặc qua H05 đến H03 đều dài 6 km. Dùng để thử quy tắc phá hòa.
         expect(4, mask(2, 3), 2, 6, 4, 2);
         expect(4, mask(3), 3, 6, 4, 5, 3);
     }

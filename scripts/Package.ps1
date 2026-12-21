@@ -1,10 +1,10 @@
-# Build a shareable source archive from an explicit allowlist, never the local DB.
+# Chỉ đóng gói các tệp có tên trong danh sách bên dưới để tránh đưa dữ liệu MySQL vào bản nộp.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 New-Item -ItemType Directory -Force build | Out-Null
 $stage = Join-Path $PWD "build/release-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path "$stage/docs" -Force | Out-Null
-foreach ($item in 'src','test','scripts','integration','sql','Start.bat','Test.bat','README.md','PROJECT_SPECIFICATION.md','ARCHITECTURE.md','.gitignore','.vscode') {
+foreach ($item in 'src','test','scripts','integration','sql','Start.bat','Test.bat','README.md','DOC_CODE.md','PROJECT_SPECIFICATION.md','ARCHITECTURE.md','.gitignore','.vscode') {
     Copy-Item -LiteralPath $item -Destination $stage -Recurse
 }
 Copy-Item -LiteralPath 'docs/benchmarks' -Destination "$stage/docs" -Recurse

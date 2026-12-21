@@ -2,6 +2,9 @@ package medicare.app;
 
 import medicare.reception.Reception.Stage;
 
+/**
+ * Thử hợp nhất bệnh nhân vô danh khi đang nằm viện. Kiểm tra giường và đơn thuốc vẫn gắn đúng lượt sau khi tải lại.
+ */
 public class IdentityTest {
     static void reject(Runnable action) {
         try { action.run(); throw new AssertionError("Expected rejection"); }

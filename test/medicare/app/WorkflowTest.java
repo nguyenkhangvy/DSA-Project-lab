@@ -5,6 +5,7 @@ import medicare.reception.Reception.Stage;
 import medicare.reception.Reception.Visit;
 import medicare.network.NetworkService;
 
+/** Các kịch bản liên phân hệ. Mỗi kịch bản chạy độc lập để dễ tìm luồng gây sai dữ liệu. */
 public final class WorkflowTest {
     static final LocalDateTime BASE = LocalDateTime.of(2040,2,28,21,59,59);
     interface Scenario { void run() throws Exception; }
@@ -78,6 +79,7 @@ public final class WorkflowTest {
         var copy=empty(); copy.restore(c.snapshot());
         assert copy.resources.discarded(1,1)==2147483648L;
     }
+    // Thử 5 viện × 5 khoa × 5 bệnh, cấp vừa đủ thuốc rồi kiểm tra tình trạng giường khi mở lại.
     static void allDiagnoses() throws Exception {
         for (int h=1;h<=5;h++) for (int d=1;d<=5;d++) for (int dx=0;dx<5;dx++) {
             Clinic c=empty();
@@ -85,7 +87,7 @@ public final class WorkflowTest {
             var spec=c.resources.diseases(d)[dx];
             for (var item:spec.items()) c.resources.receive(h,item.medicineId(),item.quantity(),BASE.toLocalDate());
             c.call(h,d,false);
-            c.advance(BASE.plusSeconds(1)); // cross 22:00 while active
+            c.advance(BASE.plusSeconds(1)); // Qua mốc đổi ca lúc 22 giờ trong khi bác sĩ vẫn đang khám.
             c.finish(v,dx);
             for (var item:spec.items()) assert c.resources.stock(h,item.medicineId(),BASE.toLocalDate())==0;
             assert !v.pending() && v.disease()==spec.id();
@@ -143,7 +145,7 @@ public final class WorkflowTest {
     static void allBedsFull() throws Exception {
         Clinic c=empty();
         for (int h=1;h<=5;h++) for (int i=0;i<30;i++) {
-            int d=h==5 && i==0 ? 3 : 1; // one bed becomes available after one day
+            int d=h==5 && i==0 ? 3 : 1; // Chỉ một giường sẽ trống sau một ngày.
             Visit v=add(c,h,d,3);
             c.call(h,d,false);
             c.finish(v,2);
@@ -171,7 +173,7 @@ public final class WorkflowTest {
         consistent(c);
     }
 
-    // Check the links between modules after every step, including each reload.
+    // Đối chiếu dữ liệu giữa các phân hệ sau từng bước, kể cả sau khi tải lại bản lưu.
     static void consistent(Clinic c) {
         var r=c.reception;
         boolean[] queued=new boolean[r.visitCount()+1], admitted=new boolean[queued.length];
@@ -219,6 +221,7 @@ public final class WorkflowTest {
         }
         for (int i=1;i<assigned.length;i++) assert (c.network.assignmentOf(i)!=null)==assigned[i];
     }
+    // Giữ hạt giống cố định để lặp lại đúng chuỗi thao tác nếu phát hiện lỗi.
     static void mixed(long seed) throws Exception {
         var random=new java.util.Random(seed);
         Clinic c=empty();

@@ -1,5 +1,9 @@
 # Architecture and frozen integration API | JDK 17
 
+## Quy ước chú thích
+
+Viết chú thích Java và kiểm thử bằng tiếng Việt có dấu, lưu UTF-8. Giữ tên lớp, tên hàm và chữ trên giao diện bằng tiếng Anh. Đầu mỗi lớp giải thích vai trò trong ứng dụng. Ở các hàm chính, nêu lúc nào hàm được gọi, dữ liệu nào thay đổi và lý do của các bước khó. Giải thích ví dụ, trường hợp bằng điểm ưu tiên hoặc hết tài nguyên khi cần. Khi sửa thuật toán, cập nhật luôn chú thích liên quan.
+
 All paths relative to repo root. Java packages mirror src/. Tests mirror test/. Agent 1 writes all shared files. Agents 2 and 3 each implement their own public class below, including its nested public records. No calls between network and resources. No second main, connection, timer or shared UI. The desktop controller coordinates cross-module changes on a single writer. Always use explicit imports to avoid java.awt.List. Public methods below are instance methods unless marked static. IDs are int, 1-based. Times are java.time.LocalDateTime, dates java.time.LocalDate. SQL and input files use UTF-8.
 
 ## Agent 1 provides

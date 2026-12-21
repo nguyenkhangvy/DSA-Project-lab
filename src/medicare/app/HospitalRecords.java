@@ -3,7 +3,9 @@ package medicare.app;
 import medicare.reception.Reception;
 import medicare.reception.Reception.Event;
 
-/** Scope a desktop to the events of one hospital, including new events since opening. */
+/**
+ * Giới hạn danh sách bệnh nhân và lịch sử theo bệnh viện đang mở, kể cả sự kiện phát sinh sau khi mở màn hình.
+ */
 final class HospitalRecords {
     private final int hospital;
     private final boolean[] saved;
@@ -13,11 +15,13 @@ final class HospitalRecords {
         this.saved=saved;
     }
 
+    // Sự kiện cũ phải có trong kết quả SQL. Sự kiện mới chưa nằm trong mảng đó nên kiểm tra trực tiếp mã viện.
     boolean includes(Reception r,int index) {
         return r.event(index).hospital()==hospital && (index>=saved.length || saved[index]);
     }
 
-    // Older checkpoints linked donor-side supply and staffing events to remote patients.
+    // Bản lưu cũ gắn mã lượt khám vào nhật ký bên cho mượn. Ẩn liên kết đó để bên viện trợ chỉ thấy
+    // tài nguyên đã gửi.
     int visitId(Event e) {
         String text=e.detail();
         if (e.hospital()!=hospital || text.startsWith("Doctor #")
@@ -26,6 +30,10 @@ final class HospitalRecords {
         return e.visitId();
     }
 
+    /**
+     * Đánh dấu người đã được viện tiếp nhận bằng cách duyệt lịch sử cục bộ.
+     * Dùng mã lượt để tra mã bệnh nhân hiện tại nên các lượt của hồ sơ tạm vẫn hiện sau hợp nhất.
+     */
     boolean[] patients(Reception r) {
         boolean[] local=new boolean[r.lastPatientId()+1];
         for (int i=0;i<r.eventCount();i++) {

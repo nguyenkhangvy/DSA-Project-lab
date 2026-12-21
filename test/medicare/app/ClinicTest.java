@@ -1,6 +1,7 @@
 package medicare.app;
 
 import medicare.reception.Reception.Stage;
+/** Kiểm tra luồng từ gọi khám đến mượn bác sĩ, xin thuốc, chuyển viện và mở lại trạng thái. */
 public final class ClinicTest {
     public static void main(String[] args) throws Exception {
         Session s = new Session(null);

@@ -11,12 +11,12 @@ import java.util.Random;
 import medicare.network.NetworkService.Assignment;
 import medicare.network.NetworkService.Route;
 
-/** Boundaries between shifts, loans, retries, restarts and destination masks. */
+/** Thử các tình huống sát giờ đổi ca, mượn người, thử lại, mở lại và lọc viện đích. */
 public final class EdgeCaseTest {
     private static final LocalDateTime MORNING = LocalDateTime.of(2026, 12, 20, 8, 0);
     private static final LocalDateTime SHIFT_END = LocalDateTime.of(2026, 12, 20, 14, 0);
 
-    /** Hand-calculated shortest distances, independent of the production graph. */
+    /** Khoảng cách ngắn nhất tính tay để đối chiếu độc lập với thuật toán trong ứng dụng. */
     private static final int[][] KM = {
         {0, 0, 0, 0, 0, 0},
         {0, 0, 4, 7, 10, 11},
@@ -103,7 +103,7 @@ public final class EdgeCaseTest {
         s.release(31, true, MORNING.plusMinutes(5));
         Check.equal(32, s.borrow(1, 1, MORNING.plusMinutes(6)).doctorId(), "Zero cases first");
         s.release(32, false, MORNING.plusMinutes(10));
-        // Doctor 31 has waited longer, so only the case count can select doctor 32 again.
+        // Bác sĩ 31 rảnh lâu hơn nên chỉ có tiêu chí ít lượt khám mới khiến bác sĩ 32 được chọn lại.
         Check.equal(32, s.borrow(1, 1, MORNING.plusMinutes(11)).doctorId(), "Still zero cases");
     }
 
@@ -154,7 +154,7 @@ public final class EdgeCaseTest {
         rejected(row(1, 0, "2026-12-19", "", "2026-12-20T08:00"), "Assignment on another date");
     }
 
-    /** A damaged byte may still describe a valid state. Otherwise it must give IOException only. */
+    /** Đổi một byte vẫn có thể tạo dữ liệu hợp lệ. Nếu dữ liệu sai, hàm đọc phải báo IOException. */
     private static void anyDamagedByteFailsCleanly() throws IOException {
         NetworkService s = new NetworkService();
         s.borrow(1, 1, MORNING);
@@ -176,7 +176,7 @@ public final class EdgeCaseTest {
         Check.that(failures > good.length / 2, "Most damage is detected: " + failures);
     }
 
-    /** Doctor 1, who works mornings, has the given fields. All other doctors are idle. */
+    /** Tạo trạng thái riêng cho bác sĩ 1 thuộc ca sáng, các bác sĩ khác đều rảnh. */
     private static byte[] row(int serving, int completed, String countDate, String lastRelease,
             String assignedAt) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -253,8 +253,8 @@ public final class EdgeCaseTest {
     }
 
     /**
-     * Small independent model. It scans all doctors with rules written from the specification.
-     * The service is saved and loaded after every step, so any lost field changes a later choice.
+     * Mô hình đối chiếu độc lập duyệt toàn bộ bác sĩ theo quy tắc của đề bài.
+     * Lưu và đọc lại sau từng bước để phát hiện trường dữ liệu bị mất làm thay đổi lần chọn sau.
      */
     private static void randomOperationsMatchModelAfterEveryRestart() throws IOException {
         Random random = new Random(20261220L);
@@ -311,7 +311,7 @@ public final class EdgeCaseTest {
         static int hospital(int id) { return (id - 1) / 30 + 1; }
         static int department(int id) { return (id - 1) % 30 / 6 + 1; }
         static int shift(int id) { return (id - 1) % 6 / 2; }
-        /** Moving the clock back six hours puts every shift inside one calendar date. */
+        /** Lùi mốc tính toán sáu giờ để mỗi ca nằm trọn trong một ngày lịch. */
         static int shiftAt(LocalDateTime t) { return t.minusHours(6).getHour() / 8; }
         static LocalDate dateAt(LocalDateTime t) { return t.minusHours(6).toLocalDate(); }
 

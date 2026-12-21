@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 import medicare.dsa.IndexedPriorityQueue;
 import medicare.reception.WaitingRoom.Ticket;
 
-/** Compare entire enqueue-and-drain workloads. Input generation and result checking are untimed. */
+/** Đo cả quá trình thêm rồi lấy hết phiếu. Tạo dữ liệu và kiểm tra kết quả nằm ngoài khoảng đo. */
 public final class QueueBenchmark {
     private static long timed(Ticket[] input, boolean indexed, int[] output) {
         long start = System.nanoTime();
@@ -13,6 +13,7 @@ public final class QueueBenchmark {
             for (Ticket t : input) q.add(t);
             for (int i=0; i<input.length; i++) output[i]=q.remove(q.peek().id()).id();
         } else {
+            // Mốc đối chiếu là mảng sắp xếp khi chèn. Đặt phiếu được gọi trước ở cuối để lấy ra trong O(1).
             Ticket[] data = new Ticket[input.length];
             int count=0;
             for (Ticket t : input) {
@@ -27,6 +28,7 @@ public final class QueueBenchmark {
         }
         return System.nanoTime()-start;
     }
+    // Sắp xếp các lần đo rồi lấy giá trị giữa để một lần chạy quá chậm ít ảnh hưởng đến kết quả.
     private static long median(long[] times) {
         for (int i=1; i<times.length; i++) {
             long value=times[i];

@@ -10,11 +10,11 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import javax.swing.JComponent;
 
-/** Draws the fixed roads, donor availability and the selected route. */
+/** Vẽ các tuyến đường, khả năng viện trợ và lộ trình đang chọn. */
 final class RoadMapView extends JComponent {
     private static final long serialVersionUID = 1L;
     private static final int RADIUS = 21;
-    /** Relative positions chosen so that no two roads cross. Index 0 is unused. */
+    /** Tọa độ tương đối giúp các tuyến không cắt nhau khi thay đổi kích thước cửa sổ. Bỏ qua ô 0. */
     private static final double[][] POSITION = {
         {0, 0}, {0.0, 0.5}, {0.42, 0.0}, {0.42, 1.0}, {1.0, 0.0}, {1.0, 1.0}
     };
@@ -44,6 +44,7 @@ final class RoadMapView extends JComponent {
         return 28 + (int) ((getHeight() - 74) * POSITION[hospital][1]);
     }
 
+    // Chỉ tô sáng cạnh nối hai viện liên tiếp trên đường đã chọn. Đường hai chiều nên xét cả hai hướng.
     private boolean onPath(int a, int b) {
         for (int i = 1; i < path.length; i++) {
             if (path[i - 1] == a && path[i] == b || path[i - 1] == b && path[i] == a) return true;
@@ -62,6 +63,7 @@ final class RoadMapView extends JComponent {
         g.dispose();
     }
 
+    // Tính vị trí nhãn số km dựa vào hai đầu đoạn đường.
     private void drawRoad(Graphics2D g, int a, int b, int km) {
         boolean used = onPath(a, b);
         g.setColor(used ? NetworkPanel.BLUE : NetworkPanel.LINE);

@@ -7,7 +7,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.time.LocalDateTime;
 
-/** Doctor state survives a restart and a broken checkpoint never half loads. */
+/** Kiểm tra trạng thái bác sĩ sau khi mở lại và bảo đảm bản lưu hỏng không thay thế một phần dữ liệu. */
 public final class PersistenceTest {
     private static final LocalDateTime NIGHT = LocalDateTime.of(2026, 12, 20, 23, 0, 0, 123_456_789);
 
@@ -38,10 +38,10 @@ public final class PersistenceTest {
 
     private static NetworkService busyNetwork() {
         NetworkService s = new NetworkService();
-        s.assignLocal(1, 1, NIGHT);                     // 5
+        s.assignLocal(1, 1, NIGHT);                     // Bác sĩ 5.
         s.release(5, true, NIGHT.plusMinutes(10));
-        s.assignLocal(1, 1, NIGHT.plusMinutes(11));     // 6, still busy
-        s.borrow(1, 1, NIGHT.plusMinutes(12));          // 35 from H02, still away
+        s.assignLocal(1, 1, NIGHT.plusMinutes(11));     // Bác sĩ 6 vẫn bận.
+        s.borrow(1, 1, NIGHT.plusMinutes(12));          // Bác sĩ 35 của H02 vẫn đang viện trợ.
         return s;
     }
 
@@ -87,7 +87,7 @@ public final class PersistenceTest {
         same(before, save(s), "State after failed loads");
     }
 
-    /** Version 1 followed by one impossible doctor row. */
+    /** Phiên bản định dạng 1 kèm một dòng trạng thái bác sĩ không hợp lệ. */
     private static byte[] badServingHospital() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);

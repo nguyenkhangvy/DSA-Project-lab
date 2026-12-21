@@ -9,22 +9,33 @@ import medicare.dsa.DynamicArray;
 import medicare.dsa.LongMap;
 import medicare.reception.WaitingRoom.Ticket;
 
-/** Patient identities are shared. A visit has exactly one current owner and at most one queue ticket. */
+/**
+ * Quản lý hồ sơ và lượt khám. Một bệnh nhân có thể khám nhiều lần, mỗi lượt chỉ thuộc một viện tại một thời điểm.
+ */
 public final class Reception {
+    /** Hồ sơ P lưu thông tin dùng lại sau mỗi lần đến viện. Ngày sinh null dành cho hồ sơ tạm. */
     public record Patient(int id, String name, String cccd, LocalDate birth, String gender,
                           String phone, String address) {
         public boolean temporary() { return birth == null; }
         public String birthText() { return temporary() ? "Unknown" : birth.toString(); }
     }
+    /**
+     * Một dòng lịch sử thuộc đúng một viện. visitId bằng 0 khi sự kiện không gắn với bệnh nhân, ví dụ nhập kho.
+     */
     public record Event(LocalDateTime at, int hospital, int visitId, String detail) {}
+    // Luồng thường gặp là WAITING → EXAM → CARE → CLOSED. ABSENT cho phép quay lại, CANCELLED kết thúc lượt.
     public enum Stage { WAITING, EXAM, ABSENT, CARE, CLOSED, CANCELLED }
 
+    /**
+     * Lượt V lưu thông tin của một lần đến khám. P4 có thể từng khám ở V4 và quay lại ở V7 với triệu chứng khác.
+     */
     public static final class Visit {
         public final int id;
         private int patientId;
         public int patientId() { return patientId; }
         private String symptoms;
         public String symptoms() { return symptoms; }
+        // Giờ đăng ký gốc giữ nguyên qua các lần chuyển. Giờ bắt đầu chờ ở khoa nằm trong WaitingRoom.Ticket.
         public final LocalDateTime arrival;
         private int hospital, department, priority, doctor, disease;
         private Stage stage = Stage.WAITING;
@@ -49,11 +60,14 @@ public final class Reception {
         public boolean needsBed() { return needsBed; }
     }
 
+    // Hai chỉ số lần lượt là viện và khoa. Ví dụ rooms[2][1] là hàng Nội tổng quát của Riverside.
     private final WaitingRoom[][] rooms = new WaitingRoom[6][6];
     private final DynamicArray<Patient> people = new DynamicArray<>();
     private final DynamicArray<Visit> visits = new DynamicArray<>();
     private final DynamicArray<Event> history = new DynamicArray<>();
+    // Khóa là mã bệnh nhân. Tra nhanh để chặn việc mở hai lượt cùng lúc, kể cả ở hai viện khác nhau.
     private final LongMap<Visit> active = new LongMap<>();
+    // Khóa là CCCD đã chuyển sang số để tra cứu. Hồ sơ vẫn giữ chuỗi gốc để hiển thị các số 0 ở đầu.
     private final LongMap<Patient> citizens = new LongMap<>();
     private long sequence;
     private int retired;
@@ -65,6 +79,7 @@ public final class Reception {
     public int eventCount() { return history.size(); }
     public Event event(int index) { return history.get(index); }
     public int visitCount() { return visits.size(); }
+    // Số hồ sơ còn dùng có thể nhỏ hơn mã lớn nhất vì có những mã đã được hợp nhất.
     public int patientCount() { return people.size()-retired; }
     public int lastPatientId() { return people.size(); }
     public boolean hasPatient(int id) {
@@ -83,6 +98,7 @@ public final class Reception {
         return rooms[h][d];
     }
     private WaitingRoom room(Visit v) { return room(v.hospital, v.department); }
+    // Sau khi hoàn tác, một biến cũ có thể vẫn trỏ tới lượt trước lúc khôi phục. Không cho sửa nhầm bản cũ.
     private void requireLive(Visit v) {
         require(v != null && visit(v.id) == v, "Visit changed. Please select it again.");
     }
@@ -90,6 +106,7 @@ public final class Reception {
         if (!ok) throw new IllegalArgumentException(message);
     }
 
+    /** Kiểm tra thông tin trước khi cấp mã và đưa hồ sơ vào mảng cùng bảng tra CCCD. */
     public int create(String name, String cccd, LocalDate birth, String gender, String phone,
                       String address, LocalDate today) {
         Patient p = validated(people.size()+1,name,cccd,birth,gender,phone,address,today);
@@ -97,7 +114,7 @@ public final class Reception {
         return p.id();
     }
 
-    /** Link an existing identity only after matching all three supplied fields. */
+    /** Chỉ dùng lại mã bệnh nhân nếu CCCD, họ tên và ngày sinh cùng khớp. */
     public int identifyOrCreate(String name,String cccd,LocalDate birth,String gender,
                                 String phone,String address,LocalDate today) {
         Patient match=byCccd(cccd);
@@ -107,6 +124,9 @@ public final class Reception {
         return match.id;
     }
 
+    /**
+     * Tiếp nhận khẩn cấp khi chưa biết tên hoặc ngày sinh. Dùng mã riêng để phân biệt nhiều bệnh nhân vô danh.
+     */
     public int createTemporary() {
         int id = people.size()+1;
         addPatient(new Patient(id,"Unknown Patient #"+id,"",null,"Unknown","",""));
@@ -118,9 +138,14 @@ public final class Reception {
         return value.matches("[0-9]{12}") ? citizens.get(Long.parseLong(value)) : null;
     }
 
+    /**
+     * Chuyển các lượt của hồ sơ tạm sang hồ sơ đã xác định. Giữ mã lượt nên không cần đổi mã trong
+     * hàng đợi, giường hay lịch sử.
+     */
     public void merge(int source, int target, int hospital, LocalDateTime now) {
         Patient from = patient(source), to = patient(target);
         require(from.temporary() && !to.temporary(),"Select a temporary record and a known patient.");
+        // Nếu cả hai bên đều đang có lượt chưa kết thúc, gộp ngay sẽ phá quy tắc một người chỉ có một lượt đang mở.
         Visit current = active.get(source);
         require(current == null || active.get(target)==null,
                 "Both records have active visits. Resolve the duplicate visit before merging.");
@@ -128,6 +153,7 @@ public final class Reception {
         for (int i=0;i<visits.size();i++) {
             Visit v = visits.get(i);
             if (v.patientId==source) {
+                // Chỉ đổi liên kết đến hồ sơ. Lần khám, chẩn đoán, đơn thuốc và thời gian ban đầu vẫn giữ nguyên.
                 v.patientId=target;
                 last=v.id;
             }
@@ -136,12 +162,13 @@ public final class Reception {
             active.remove(source);
             active.put(target,current);
         }
-        // Retire the temporary ID without shifting any other patient's ID.
+        // Để trống ô của hồ sơ tạm. Xóa hẳn phần tử sẽ làm lệch chỉ số của các bệnh nhân phía sau.
         people.set(source-1,null);
         retired++;
         log(now,hospital,last,"Merged temporary P"+source+" into P"+target);
     }
 
+    /** Kiểm tra dữ liệu mới trước khi gỡ CCCD cũ. Nếu nhập sai, hồ sơ cũ vẫn tra cứu được. */
     public void updatePatient(int id, String name, String cccd, LocalDate birth, String gender,
                               String phone, String address, LocalDate today) {
         Patient old = patient(id);
@@ -179,6 +206,10 @@ public final class Reception {
         log(now, v.hospital, v.id, "D0" + v.department + "   " + detail);
     }
 
+    /**
+     * Tạo lượt từ mã hồ sơ có sẵn, thêm phiếu vào hàng của khoa và ghi lịch sử. Một người quay lại
+     * dùng cùng mã hồ sơ nhưng nhận mã lượt mới.
+     */
     public Visit register(int patientId, int hospital, int department, int priority,
                           String symptoms, LocalDateTime now) {
         require(!patient(patientId).temporary() || priority==1 || priority==2,
@@ -186,6 +217,7 @@ public final class Reception {
         require(active.get(patientId) == null, "Patient already has an active visit.");
         require(symptoms.length() <= 500, "Use at most 500 characters for symptoms.");
         Visit v = new Visit(visits.size() + 1, patientId, hospital, department, priority, symptoms, now);
+        // Tăng số thứ tự trước khi thêm để hai bệnh nhân cùng mức, đăng ký cùng giây vẫn có thứ tự rõ ràng.
         room(v).enter(v.id, priority, now, ++sequence);
         visits.add(v);
         active.put(patientId, v);
@@ -193,6 +225,7 @@ public final class Reception {
         return v;
     }
 
+    /** Chỉ sửa triệu chứng của lượt đang chờ. Ghi thêm sự kiện để giữ cả nội dung tiếp nhận và lần sửa. */
     public void correctSymptoms(Visit v, String symptoms, LocalDateTime now) {
         requireLive(v);
         require(v.stage==Stage.WAITING,"Select a waiting visit.");
@@ -202,6 +235,7 @@ public final class Reception {
             note(v,now,"Symptoms corrected: "+symptoms);
         }
     }
+    /** Đồng bộ mức ưu tiên trên phiếu trong heap với mức được lưu trong lượt khám. */
     public void change(Visit v, int priority, LocalDateTime now) {
         requireLive(v);
         room(v).changeLevel(v.id, priority, now, ++sequence);
@@ -210,6 +244,9 @@ public final class Reception {
             v.priority = priority;
         }
     }
+    /**
+     * Kiểm tra có bác sĩ và đúng người đầu hàng trước khi bỏ phiếu và chuyển trạng thái sang đang khám.
+     */
     public void call(Visit v, int doctor, LocalDateTime now) {
         requireLive(v);
         require(doctor > 0 && v.stage == Stage.WAITING && room(v).next().id() == v.id,
@@ -219,6 +256,7 @@ public final class Reception {
         v.doctor = doctor;
         note(v, now, "Exam started with doctor #" + doctor);
     }
+    /** Giữ lượt ở trạng thái vắng mặt để có thể gọi lại, nhưng không tiếp tục chiếm chỗ trong hàng. */
     public void absent(Visit v, LocalDateTime now) {
         requireLive(v);
         require(v.stage == Stage.EXAM || v.stage == Stage.WAITING, "Patient is not waiting or called.");
@@ -227,6 +265,7 @@ public final class Reception {
         v.stage = Stage.ABSENT;
         note(v, now, "No-show");
     }
+    /** Quay lại sau khi vắng mặt. Giữ mức ưu tiên, cấp số thứ tự và thời gian chờ mới từ lúc trở lại. */
     public void rejoin(Visit v, LocalDateTime now) {
         requireLive(v);
         require(v.stage == Stage.ABSENT, "Only an absent patient can rejoin.");
@@ -234,6 +273,7 @@ public final class Reception {
         v.stage = Stage.WAITING;
         note(v, now, "Returned to queue");
     }
+    /** Kết thúc lượt chờ hoặc vắng mặt. Xóa khỏi bảng lượt đang mở để bệnh nhân đăng ký lại được. */
     public void cancel(Visit v, LocalDateTime now) {
         requireLive(v);
         require(v.stage == Stage.WAITING || v.stage == Stage.ABSENT, "Cannot cancel this visit.");
@@ -242,6 +282,7 @@ public final class Reception {
         active.remove(v.patientId);
         note(v, now, "Cancelled");
     }
+    /** Sửa nhầm khoa trước khám và chuyển khoa sau khám có quy tắc tính thời gian chờ khác nhau. */
     public void move(Visit v, int hospital, int department, LocalDateTime now) {
         requireLive(v);
         require(v.hospital != hospital || v.department != department, "Choose another destination.");
@@ -249,9 +290,11 @@ public final class Reception {
         boolean referral = v.stage == Stage.EXAM;
         if (referral) {
             require(v.hospital == hospital, "Referral must be within the hospital.");
+            // Đã được khám ở khoa cũ nên xếp lại từ giờ chuyển đến khoa mới.
             target.enter(v.id, v.priority, now, ++sequence);
         } else {
             require(v.stage == Stage.WAITING, "Visit is not waiting.");
+            // Chưa được khám nên chuyển nguyên phiếu, giữ cả giờ vào hàng lẫn thứ tự trong mức ưu tiên.
             room(v).transferTo(target, v.id);
         }
         note(v, now, (referral ? "Exam ended, referral" : v.hospital == hospital ? "Corrected department" :
@@ -262,6 +305,7 @@ public final class Reception {
         v.doctor = 0;
     }
 
+    /** Lưu một chẩn đoán đúng khoa. Clinic sẽ cấp thuốc và xếp giường theo bệnh vừa chọn. */
     public void finish(Visit v, int disease, String description, boolean needsBed, LocalDateTime now) {
         requireLive(v);
         require(v.stage == Stage.EXAM && disease > 0 && (disease - 1) / 5 + 1 == v.department,
@@ -273,6 +317,7 @@ public final class Reception {
         v.needsBed = needsBed;
         note(v, now, "Exam completed   " + description);
     }
+    // Chuyển nơi điều trị sau chẩn đoán. Không đưa bệnh nhân trở lại hàng chờ bác sĩ.
     public void moveForBed(Visit v, int hospital, LocalDateTime now) {
         requireLive(v);
         require(v.needsBed && hospital != v.hospital, "Invalid admission transfer.");
@@ -294,6 +339,7 @@ public final class Reception {
         note(v, now, "Discharged");
         closeIfDone(v);
     }
+    // Xuất viện và nhận thuốc có thể đến theo hai thứ tự. Chỉ đóng lượt khi cả hai việc đều xong.
     private void closeIfDone(Visit v) {
         if (!v.medicinePending && !v.needsBed) {
             v.stage = Stage.CLOSED;
@@ -301,12 +347,15 @@ public final class Reception {
         }
     }
 
+    /**
+     * Lưu hồ sơ, lượt khám và sự kiện. Với lượt đang chờ, lưu thêm các mốc trên phiếu để mở lại không mất thứ tự.
+     */
     public void writeTo(DataOutput out) throws IOException {
         out.writeLong(sequence);
         out.writeInt(people.size());
         for (int i = 0; i < people.size(); i++) {
             Patient p = people.get(i);
-            // Empty name marks a retired slot. Empty birth marks a temporary patient.
+            // Tên rỗng đánh dấu ô đã hợp nhất. Ngày sinh rỗng đánh dấu bệnh nhân chưa xác định danh tính.
             if (p==null) { out.writeUTF(""); continue; }
             out.writeUTF(p.name); out.writeUTF(p.cccd); out.writeUTF(p.temporary() ? "" : p.birth.toString());
             out.writeUTF(p.gender); out.writeUTF(p.phone); out.writeUTF(p.address);
@@ -336,6 +385,9 @@ public final class Reception {
         if (n < 0) throw new IOException("Invalid reception record count");
         return n;
     }
+    /**
+     * Đọc lần lượt theo thứ tự ghi. Dựng lại bảng băm và heap từ dữ liệu gốc để không phải lưu vị trí trong mảng.
+     */
     public static Reception readFrom(DataInput in) throws IOException {
         Reception r = new Reception();
         r.sequence = in.readLong();
@@ -347,6 +399,7 @@ public final class Reception {
             String cccd = in.readUTF(), dob = in.readUTF();
             LocalDate birth = dob.isEmpty() ? null : LocalDate.parse(dob);
             if (birth==null && !cccd.isEmpty()) throw new IOException("Temporary patient with CCCD");
+            // Đổi các nhãn giới tính ở bản lưu cũ về ba lựa chọn hiện tại.
             String gender = switch (in.readUTF()) {
                 case "Male", "M" -> "Male";
                 case "Female", "F" -> "Female";
@@ -371,6 +424,7 @@ public final class Reception {
             r.visits.add(v);
             if (v.stage != Stage.CANCELLED && v.stage != Stage.CLOSED) {
                 if (r.active.get(v.patientId)!=null) throw new IOException("Duplicate active visit");
+                // Khôi phục khóa đang hoạt động để sau khi mở lại vẫn chặn đăng ký trùng.
                 r.active.put(v.patientId, v);
             }
             if (v.stage == Stage.WAITING) {

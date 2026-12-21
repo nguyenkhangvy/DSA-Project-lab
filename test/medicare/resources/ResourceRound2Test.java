@@ -14,7 +14,7 @@ import medicare.resources.ResourceService.Discharge;
 import medicare.resources.ResourceService.Item;
 import medicare.resources.ResourceService.Waiting;
 
-/** Round 2 review: retry after shortage, expiry boundaries, beds after long jumps, checkpoint restore. */
+/** Kiểm tra cấp lại thuốc, mốc hết hạn, nhảy thời gian dài và khôi phục giường sau khi mở lại. */
 public final class ResourceRound2Test {
     private static final LocalDate D0 = LocalDate.of(2026, 12, 20);
     private static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 20, 8, 0);
@@ -41,7 +41,7 @@ public final class ResourceRound2Test {
         return sum;
     }
 
-    /** Demo 3 with the coordinator's seed: H01 has 12, needs 20, asks 8 from one donor. */
+    /** Trong kịch bản 3, H01 có 12 đơn vị và cần 20, nên chỉ xin thêm 8 từ một nơi. */
     static void retryAfterShortage() {
         ResourceService s = new ResourceService();
         LocalDate expiry = D0.plusYears(1);
@@ -70,16 +70,18 @@ public final class ResourceRound2Test {
         check(total(s, 1, D0) == before - 20, "no double debit");
     }
 
-    /** One short line must not move or debit the other lines; donor with only expired units is not eligible. */
+    /**
+     * Thiếu một loại thì chưa được trừ các loại khác. Viện chỉ có thuốc hết hạn không đủ điều kiện cấp.
+     */
     static void retryMultiItemOnlyDeficit() {
         ResourceService s = new ResourceService();
-        Item[] rx = s.disease(5).items(); // Febrinol (1) x12, Immunel (29) x6, Salinex (26) x4
+        Item[] rx = s.disease(5).items(); // Đơn gồm 12 Febrinol, 6 Immunel và 4 Salinex.
         s.receive(3, 1, 12, D0.plusDays(40));
         s.receive(3, 29, 2, D0.plusDays(40));
         s.receive(3, 26, 4, D0.plusDays(40));
         check(!s.dispense(3, rx, D0), "one line short");
         check(s.stock(3, 1, D0) == 12 && s.stock(3, 26, D0) == 4 && s.stock(3, 29, D0) == 2, "nothing debited");
-        s.receive(4, 29, 30, D0.minusDays(1)); // expired donor stock
+        s.receive(4, 29, 30, D0.minusDays(1)); // Thuốc viện trợ đã hết hạn.
         s.receive(4, 29, 3, D0.plusDays(1));
         check(s.stock(4, 29, D0) == 3, "donor usable count excludes expired");
         check(!s.transfer(4, 3, 29, 4, D0), "donor short of usable units");
@@ -92,28 +94,28 @@ public final class ResourceRound2Test {
 
     static void expiryBoundaries() {
         ResourceService s = new ResourceService();
-        s.receive(1, 10, 5, D0);              // last usable day today
+        s.receive(1, 10, 5, D0);              // Hôm nay là ngày dùng cuối cùng.
         s.receive(1, 10, 7, D0.plusDays(1));
         check(s.stock(1, 10, D0) == 12, "printed date is usable");
         check(s.stock(1, 10, D0.plusDays(1)) == 7, "unusable the day after");
         check(s.stock(1, 10, D0.plusDays(2)) == 0, "both expired");
-        // advancing within the printed day keeps the lot
+        // Thay đổi giờ trong cùng ngày hết hạn vẫn giữ thuốc.
         s.advanceTo(D0.atTime(23, 59, 59));
         check(s.stock(1, 10, D0) == 12 && s.discarded(1, 10) == 0, "no purge before midnight");
-        // FEFO uses the lot that expires today first
+        // FEFO chọn nhóm hết hạn hôm nay trước.
         check(s.dispense(1, new Item[] {new Item(10, 6)}, D0), "dispense on expiry day");
         Batch[] b = s.batches(1, 10);
         check(b.length == 1 && b[0].quantity() == 6 && b[0].expiry().equals(D0.plusDays(1)), "today's lot used first");
         s.receive(1, 10, 4, D0);
         s.advanceTo(D0.plusDays(1).atStartOfDay());
         check(s.discarded(1, 10) == 4 && s.stock(1, 10, D0.plusDays(1)) == 6, "purged exactly at midnight");
-        // receiving an already expired date is accepted but never usable
+        // Cho phép nhập ngày đã qua nhưng số thuốc đó không được cấp.
         s.receive(1, 10, 9, D0);
         check(s.stock(1, 10, D0.plusDays(1)) == 6, "expired receipt not usable");
         check(!s.dispense(1, new Item[] {new Item(10, 7)}, D0.plusDays(1)), "expired receipt cannot fill");
         check(s.dispense(1, new Item[] {new Item(10, 6)}, D0.plusDays(1)), "usable units still fill");
         check(s.discarded(1, 10) == 13, "expired receipt discarded on mutation");
-        // leap day and year boundary
+        // Thử ngày nhuận và thời điểm đổi năm.
         LocalDate leap = LocalDate.of(2028, 2, 29);
         s.receive(2, 11, 3, leap);
         check(s.stock(2, 11, leap) == 3 && s.stock(2, 11, LocalDate.of(2028, 3, 1)) == 0, "leap day");
@@ -121,9 +123,9 @@ public final class ResourceRound2Test {
 
     static void bedsAfterMultiDayJump() {
         ResourceService s = new ResourceService();
-        // beds 1..30, stays 1..5 days (visit v stays 1 + v % 5)
+        // Lấp 30 giường. Lượt v nằm 1 + v % 5 ngày.
         for (int v = 1; v <= 30; v++) check(s.admit(1, v, 4, 1 + v % 5, T0) == v, "fill");
-        // queue arrives over the first day, mixed priorities
+        // Nhiều mức ưu tiên vào hàng chờ trong ngày đầu.
         int[] visits = {101, 102, 103, 104, 105, 106, 107, 108};
         int[] prio = {5, 2, 5, 1, 3, 2, 4, 1};
         int[] days = {3, 2, 6, 1, 4, 2, 1, 5};
@@ -133,21 +135,21 @@ public final class ResourceRound2Test {
         int[] expectedOrder = {104, 108, 102, 106, 105, 107, 101, 103};
         for (int i = 0; i < q.length; i++) check(q[i].visitId() == expectedOrder[i], "queue order " + i);
 
-        // nothing due before the first discharge instant
+        // Chưa có ai rời giường trước mốc xuất viện đầu tiên.
         check(s.advanceTo(T0.plusDays(1).minusMinutes(1)).length == 0, "no early discharge");
-        // jump 20 days at once
+        // Nhảy thẳng 20 ngày.
         Discharge[] d = s.advanceTo(T0.plusDays(20));
         Allocation[] a = s.takeAllocations();
         check(d.length == 38 && a.length == 8, "all 38 discharged, 8 allocations: " + d.length + "/" + a.length);
         for (int i = 1; i < d.length; i++) check(!d[i].at().isBefore(d[i - 1].at()), "chronological discharges");
         for (int i = 1; i < a.length; i++) check(!a[i].at().isBefore(a[i - 1].at()), "chronological allocations");
-        // visits with v % 5 == 0 stay 1 day: beds 5,10,15,20,25,30 free at T0+1d first
-        // the first six in queue order take them, lowest bed first
+        // Các lượt chia hết cho 5 nằm một ngày nên giường 5, 10, 15, 20, 25, 30 trống trước.
+        // Sáu người đầu hàng nhận các giường đó theo số giường tăng dần.
         for (int i = 0; i < 6; i++) {
             check(a[i].visitId() == expectedOrder[i], "allocation order " + i);
             check(a[i].bed() == 5 * (i + 1) && a[i].at().equals(T0.plusDays(1)), "bed reuse at discharge time " + i);
         }
-        // stay starts at allocation: every queued discharge = allocation + days, never earlier
+        // Tính ngày xuất viện từ lúc nhận giường, không tính từ lúc bắt đầu chờ.
         for (int i = 0; i < a.length; i++) {
             int stay = 0;
             for (int j = 0; j < visits.length; j++) if (visits[j] == a[i].visitId()) stay = days[j];
@@ -159,13 +161,13 @@ public final class ResourceRound2Test {
             }
             check(found, "queued visit discharged within jump " + a[i].visitId());
         }
-        // allocation that happened inside the jump uses a bed freed at the same instant (cascade)
+        // Trong một lần nhảy giờ, bệnh nhân tiếp theo có thể nhận giường ngay lúc người trước xuất viện.
         check(a[6].at().equals(T0.plusDays(2)) && a[7].at().equals(T0.plusDays(2)), "second wave at T0+2d");
         check(s.freeBeds(1) == 30 && s.waitingCount(1) == 0, "ward empty after jump");
         check(s.advanceTo(T0.plusDays(20)).length == 0 && s.takeAllocations().length == 0, "repeat is safe");
     }
 
-    /** admit with a later time than the last advance must reuse freed beds and still report the discharge. */
+    /** Khi gọi admit ở mốc mới hơn, phải tận dụng giường vừa trống và vẫn báo lượt xuất viện. */
     static void admitBeforeAdvanceKeepsDischarges() {
         ResourceService s = new ResourceService();
         try {
@@ -222,7 +224,8 @@ public final class ResourceRound2Test {
         s.admit(1, 61, 3, 2, T0.plusHours(1));
         s.admit(1, 62, 3, 2, T0.plusHours(1));
         s.admit(1, 63, 3, 2, T0.plusHours(1));
-        // admit at T0+1d+1h processes beds 1,2 internally: 61, 62 allocated, discharges buffered
+        // Sau một ngày một giờ, admit xử lý giường 1 và 2, xếp lượt 61 và 62 rồi giữ thông tin xuất
+        // viện trong bộ đệm.
         check(s.admit(1, 64, 3, 2, T0.plusDays(1).plusHours(1)) == 0, "still full");
         byte[] first = save(s);
         ResourceService r = load(first);
@@ -232,7 +235,7 @@ public final class ResourceRound2Test {
         check(x.length == 2 && y.length == 2 && x[0].equals(y[0]) && x[1].equals(y[1]), "buffered discharges restored");
         Allocation[] ax = s.takeAllocations(), ay = r.takeAllocations();
         check(ax.length == 2 && ay.length == 2 && ax[0].equals(ay[0]) && ax[1].equals(ay[1]), "allocation log restored");
-        // sequence restored: an equal-priority entry with the same request time joins after existing ones
+        // Sau khi tải lại, yêu cầu cùng mức và cùng giờ vẫn xếp sau các yêu cầu đã có.
         LocalDateTime t = T0.plusDays(1).plusHours(1);
         s.admit(1, 65, 3, 2, t);
         r.admit(1, 65, 3, 2, t);
@@ -242,13 +245,13 @@ public final class ResourceRound2Test {
         check(wr[0].visitId() == 63 && wr[1].visitId() == 64 && wr[2].visitId() == 65, "sequence continues");
         check(r.admit(1, 64, 3, 2, t) == 0 && r.waitingCount(1) == 3, "idempotent after restore");
         check(r.discarded(4, 9) == 5 && r.stock(1, 1, D0) == 20, "inventory restored");
-        // full future identical
+        // Hai bản phải tiếp tục cho kết quả giống nhau.
         Discharge[] fx = s.advanceTo(T0.plusDays(30)), fy = r.advanceTo(T0.plusDays(30));
         check(fx.length == fy.length && fx.length == 33, "future discharges " + fx.length);
         for (int i = 0; i < fx.length; i++) check(fx[i].equals(fy[i]), "same future " + i);
         check(same(save(s), save(r)), "states converge");
 
-        // restore replaces state completely: no old event survives
+        // Khôi phục thay thế hoàn toàn trạng thái cũ, kể cả các sự kiện chưa xử lý.
         ResourceService busy = new ResourceService();
         for (int v = 1; v <= 30; v++) busy.admit(5, 900 + v, 1, 1, T0);
         busy.readFrom(new DataInputStream(new ByteArrayInputStream(first)));
@@ -263,7 +266,7 @@ public final class ResourceRound2Test {
         s.receive(2, 3, 11, D0.plusDays(4));
         s.admit(2, 7, 2, 3, T0);
         byte[] good = save(s);
-        // every truncation must fail with IOException and leave the target unchanged
+        // Mọi bản lưu bị cắt ngắn phải báo IOException và giữ nguyên đối tượng đích.
         for (int cut = 0; cut < good.length; cut++) {
             byte[] part = new byte[cut];
             for (int i = 0; i < cut; i++) part[i] = good[i];
@@ -277,10 +280,10 @@ public final class ResourceRound2Test {
                       "unchanged after truncation at " + cut);
             }
         }
-        // an out-of-range expiry day must surface as IOException, not a runtime exception
+        // Hạn dùng ngoài phạm vi phải báo IOException thay vì lỗi lúc chạy.
         byte[] bad = good.clone();
-        // layout: magic(4), then per shelf discarded(4) + lotCount(4) + lots(12 each).
-        // first lot is shelf (h2, m3) = index 32; 32 empty shelves precede it, 8 bytes each.
+        // Đầu bản lưu có mã nhận dạng 4 byte. Mỗi kệ ở đây có hai số 4 byte và mỗi nhóm thuốc chiếm 12 byte.
+        // Nhóm đầu tiên ở kệ số 32 của viện 2, thuốc 3. Có 32 kệ trống trước đó, mỗi kệ chiếm 8 byte.
         int lotAt = 4 + 32 * 8 + 4 + 4;
         for (int i = 0; i < 8; i++) bad[lotAt + i] = (byte) 0x7f;
         ResourceService target = new ResourceService();
@@ -296,7 +299,7 @@ public final class ResourceRound2Test {
             target.readFrom(new DataInputStream(new ByteArrayInputStream(magic)));
             throw new AssertionError("wrong format accepted");
         } catch (IOException expected) {
-            // ok
+            // Đã bắt đúng loại lỗi mong đợi.
         }
     }
 }

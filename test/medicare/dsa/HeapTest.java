@@ -1,5 +1,8 @@
 package medicare.dsa;
 
+/**
+ * Kiểm tra heap rỗng, giá trị trùng và thứ tự khi lấy hết phần tử. Kiểm tra thêm phép xóa ở giữa mảng động.
+ */
 public final class HeapTest {
     public static void main(String[] args) {
         MinHeap<Integer> heap = new MinHeap<>();

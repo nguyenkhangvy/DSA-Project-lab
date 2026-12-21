@@ -5,9 +5,9 @@ import java.util.Random;
 import medicare.dsa.MinHeap;
 
 /**
- * Compares the O(V^2) array scan used by the app with a lazy binary heap, O(E log E).
- * Measures only the algorithms: no GUI, database, fixtures or graph construction.
- * Both versions read the same adjacency arrays so that only vertex selection differs.
+ * So sánh Dijkstra chọn đỉnh bằng quét mảng với cách dùng heap và bỏ qua các mục đã lỗi thời.
+ * Chỉ đo thuật toán, loại thời gian tạo đồ thị, chuẩn bị dữ liệu, giao diện và cơ sở dữ liệu.
+ * Hai cách dùng cùng danh sách kề để khác biệt chủ yếu nằm ở bước chọn đỉnh.
  */
 public final class RouteBenchmark {
     private static final int INFINITE = Integer.MAX_VALUE;
@@ -35,7 +35,7 @@ public final class RouteBenchmark {
         int[][] edges = new int[e][];
         int[] degree = new int[v + 1];
         for (int i = 0; i < e; i++) {
-            // A random spanning tree first keeps every vertex reachable.
+            // Bắt đầu bằng một cây khung ngẫu nhiên để mọi đỉnh đều có đường đi tới nhau.
             int a = i < v - 1 ? i + 2 : 1 + random.nextInt(v);
             int b = i < v - 1 ? 1 + random.nextInt(i + 1) : 1 + random.nextInt(v);
             while (b == a) b = 1 + random.nextInt(v);
@@ -116,7 +116,7 @@ public final class RouteBenchmark {
         while (!open.isEmpty()) {
             Entry next = open.poll();
             int u = next.vertex();
-            if (next.km() != distance[u]) continue; // An older, longer entry.
+            if (next.km() != distance[u]) continue; // Bỏ qua bản ghi cũ vì đã tìm được đường ngắn hơn.
             for (int i = 0; i < to[u].length; i++) {
                 int candidate = distance[u] + km[u][i];
                 if (candidate < distance[to[u][i]]) {
@@ -128,7 +128,7 @@ public final class RouteBenchmark {
         return distance;
     }
 
-    /** Insertion sort is enough for a handful of samples. */
+    /** Sắp xếp chèn phù hợp với số mẫu đo nhỏ. */
     private static double median(long[] values) {
         for (int i = 1; i < values.length; i++) {
             long value = values[i];

@@ -14,6 +14,7 @@ import medicare.resources.ResourceService.Disease;
 import medicare.resources.ResourceService.Item;
 import medicare.resources.ResourceService.Waiting;
 
+/** Kiểm tra danh mục, cấp phát thuốc, viện trợ, giường và khôi phục dữ liệu của phân hệ tài nguyên. */
 public final class ResourceServiceTest {
     private static final LocalDate D0 = LocalDate.of(2026, 12, 20);
     private static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 20, 8, 0);
@@ -63,7 +64,7 @@ public final class ResourceServiceTest {
         check(s.medicineName(1).equals("Febrinol"), "name");
         check(s.medicineId("febrinol") == 1 && s.medicineId("none") == 0, "id by name");
         check(s.disease(1).items()[0].quantity() == 20, "demo disease needs 20 units");
-        // defensive copy
+        // Thử sửa bản sao để kiểm tra dữ liệu gốc có được bảo vệ không.
         s.diseases(1)[0].items()[0] = null;
         check(s.diseases(1)[0].items()[0] != null, "catalog immutable");
         throwsIae(() -> s.diseases(0), "department 0");
@@ -88,7 +89,7 @@ public final class ResourceServiceTest {
         throwsIae(() -> s.receive(1, 1, -3, D0), "negative quantity");
         throwsIae(() -> s.receive(6, 1, 1, D0), "hospital 6");
         throwsIae(() -> s.receive(1, 1, 1, null), "null expiry");
-        // FEFO dispense takes the earliest usable lot first, discards expired one
+        // Bỏ thuốc đã hết hạn rồi ưu tiên cấp nhóm còn dùng được có hạn gần nhất.
         check(s.dispense(1, new Item[] {new Item(1, 4)}, D0), "dispense");
         b = s.batches(1, 1);
         check(b.length == 1 && b[0].quantity() == 11, "earliest usable lot (3) fully used, then 1 from next");
@@ -102,13 +103,13 @@ public final class ResourceServiceTest {
         Item[] rx = {new Item(2, 5), new Item(1, 20)};
         check(!s.dispense(1, rx, D0), "short of medicine 1");
         check(s.stock(1, 1, D0) == 12 && s.stock(1, 2, D0) == 50, "no partial deduction");
-        // duplicated lines are summed before checking
+        // Cộng các dòng cùng loại thuốc trước khi kiểm tra tồn kho.
         check(!s.dispense(1, new Item[] {new Item(1, 7), new Item(1, 7)}, D0), "summed lines short");
         check(s.stock(1, 1, D0) == 12, "still intact");
         throwsIae(() -> s.dispense(1, new Item[] {new Item(1, 0)}, D0), "zero item");
         throwsIae(() -> s.dispense(1, new Item[] {new Item(99, 1)}, D0), "unknown medicine");
         check(s.dispense(1, new Item[0], D0), "empty prescription");
-        // aid: donor 2 sends exactly the shortage 8
+        // Viện 2 chỉ gửi đúng 8 đơn vị còn thiếu.
         s.receive(2, 1, 30, D0.plusDays(5));
         check(s.transfer(2, 1, 1, 8, D0), "aid transfer");
         check(s.dispense(1, rx, D0), "retry succeeds");
@@ -117,7 +118,7 @@ public final class ResourceServiceTest {
 
     static void transferPreservesExpiry() {
         ResourceService s = new ResourceService();
-        s.receive(3, 7, 5, D0.minusDays(2));   // expired, unusable
+        s.receive(3, 7, 5, D0.minusDays(2));   // Thuốc quá hạn nên không tính vào số lượng dùng được.
         s.receive(3, 7, 4, D0.plusDays(3));
         s.receive(3, 7, 10, D0.plusDays(9));
         s.receive(5, 7, 2, D0.plusDays(9));
@@ -147,7 +148,7 @@ public final class ResourceServiceTest {
         throwsIae(() -> s.admit(1, 40, 0, 1, T0.plusHours(2)), "bad priority");
         throwsIae(() -> s.admit(1, 40, 3, 0, T0.plusHours(2)), "outpatient not admitted");
         throwsIae(() -> s.admit(1, 40, 3, 1, T0), "time behind processed time");
-        // discharge at T0+2d frees beds 1..30 in order, queue takes beds 1..3
+        // Sau hai ngày, 30 giường được giải phóng theo thứ tự. Ba người đang chờ nhận giường 1 đến 3.
         Discharge[] d = s.advanceTo(T0.plusDays(2));
         check(d.length == 30, "all discharged");
         for (int i = 0; i < 30; i++) check(d[i].bed() == i + 1 && d[i].at().equals(T0.plusDays(2)), "bed order at same instant");
@@ -160,15 +161,15 @@ public final class ResourceServiceTest {
 
     static void jumpAcrossDays() {
         ResourceService s = new ResourceService();
-        for (int v = 1; v <= 30; v++) s.admit(2, v, 5, 1 + (v % 2), T0); // odd v: 2 days, even: 1 day
+        for (int v = 1; v <= 30; v++) s.admit(2, v, 5, 1 + (v % 2), T0); // Lượt lẻ nằm hai ngày, lượt chẵn nằm một ngày.
         s.admit(2, 100, 2, 2, T0.plusHours(3));
         s.admit(2, 101, 2, 3, T0.plusHours(4));
         s.admit(2, 102, 4, 1, T0.plusHours(5));
-        // jump 10 days in one call: cascades through queued patients
+        // Nhảy 10 ngày để kiểm tra nhiều đợt cấp lại giường liên tiếp.
         Discharge[] d = s.advanceTo(T0.plusDays(10));
         check(d.length == 33, "every case discharged, including cascades: " + d.length);
         for (int i = 1; i < d.length; i++) check(!d[i].at().isBefore(d[i - 1].at()), "chronological");
-        // visit 100 takes bed 2 at T0+1d (first freed bed), out at T0+3d
+        // Lượt 100 nhận giường 2 sau một ngày và rời giường sau ba ngày tính từ mốc ban đầu.
         int idx100 = -1, idx101 = -1, idx102 = -1;
         for (int i = 0; i < d.length; i++) {
             if (d[i].visitId() == 100) idx100 = i;
@@ -180,7 +181,7 @@ public final class ResourceServiceTest {
         check(d[idx102].bed() == 6 && d[idx102].at().equals(T0.plusDays(2)), "cascade 102");
         check(s.freeBeds(2) == 30 && s.waitingCount(2) == 0, "ward empty");
         check(s.advanceTo(T0.plusDays(10)).length == 0, "repeat is idempotent");
-        // expiry purge on date jump
+        // Đổi ngày phải loại thuốc hết hạn.
         s.receive(2, 3, 9, T0.toLocalDate().plusDays(11));
         s.advanceTo(T0.plusDays(12));
         check(s.stock(2, 3, T0.toLocalDate().plusDays(12)) == 0 && s.discarded(2, 3) == 9, "expired on jump");
@@ -222,17 +223,17 @@ public final class ResourceServiceTest {
         Waiting[] a = s.waiting(1), b = r.waiting(1);
         check(a.length == b.length, "waiting size");
         for (int i = 0; i < a.length; i++) check(a[i].equals(b[i]), "waiting order");
-        // both continue identically (event heap rebuilt)
+        // Sau khi dựng lại heap sự kiện, hai bản phải tiếp tục cho kết quả giống nhau.
         Discharge[] x = s.advanceTo(T0.plusDays(8)), y = r.advanceTo(T0.plusDays(8));
         check(x.length == y.length && x.length == 33, "same future: " + x.length);
         for (int i = 0; i < x.length; i++) check(x[i].equals(y[i]), "same discharge " + i);
         throwsIae(() -> r.advanceTo(T0), "processed time restored");
-        // corrupt input leaves state intact
+        // Bản lưu lỗi không được làm đổi trạng thái hiện tại.
         try {
             r.readFrom(new DataInputStream(new ByteArrayInputStream(new byte[] {0, 0, 0, 1})));
             throw new AssertionError("corrupt accepted");
         } catch (IOException expected) {
-            // lot expiring D0+2 was discarded by the 8-day jump, 12 remain
+            // Sau khi nhảy tám ngày, nhóm hết hạn ngày thứ hai đã bị loại, còn 12 đơn vị.
             check(r.stock(1, 1, D0) == 12 && r.discarded(1, 1) == 3, "state unchanged after failed load");
         }
     }
@@ -241,7 +242,7 @@ public final class ResourceServiceTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         s.writeTo(new DataOutputStream(bytes));
         ResourceService r = new ResourceService();
-        r.receive(2, 2, 99, D0); // overwritten by load
+        r.receive(2, 2, 99, D0); // Dữ liệu này sẽ bị thay thế khi tải bản lưu.
         r.readFrom(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
         check(r.stock(2, 2, D0) == 0, "load replaces state");
         return r;

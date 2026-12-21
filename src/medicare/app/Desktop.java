@@ -17,7 +17,12 @@ import medicare.reception.Reception.Visit;
 import static medicare.app.Clinic.*;
 import static medicare.app.Style.*;
 
+/**
+ * Cửa sổ làm việc của một bệnh viện. Tìm tên nút trong actions, theo hàm được gắn với nút,
+ * rồi xem execute để biết dữ liệu được lưu khi nào. refresh chỉ dựng lại nội dung hiển thị.
+ */
 final class Desktop extends JFrame {
+    // Chỉ số trong mảng này cũng là giá trị tab. Ví dụ 0 là hàng đợi, 1 là đang khám, 2 là chăm sóc.
     private static final String[] PAGES = {"Patient queue","Examinations","Care","No-shows",
             "Patient records","Doctor network","Beds & pharmacy","Activity history"};
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
@@ -45,6 +50,7 @@ final class Desktop extends JFrame {
     private boolean busy;
     private LocalDateTime earliestDischarge;
 
+    // Đóng rồi mở cửa sổ khác khi đổi viện. Mỗi cửa sổ chỉ giữ bộ lọc và lựa chọn của viện đang xem.
     Desktop(Session session, int hospital, Runnable switchHospital) {
         super("MediCare    /    " + HOSPITALS[hospital-1] + " Hospital");
         this.session = session;
@@ -78,6 +84,7 @@ final class Desktop extends JFrame {
             combo.addActionListener(e -> refresh());
         }
         search.setFont(font(15,false));
+        // Gõ hoặc xóa ký tự sẽ lọc lại bảng. Không lấy bệnh nhân ra khỏi heap khi tìm kiếm.
         search.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { refresh(); }
             public void removeUpdate(DocumentEvent e) { refresh(); }
@@ -91,6 +98,7 @@ final class Desktop extends JFrame {
 
     @Override public void dispose() { tick.stop(); super.dispose(); }
 
+    // Thanh bên chỉ đổi màn hình, ngoại trừ Switch hospital sẽ trở về bước chọn viện.
     private JPanel sidebar() {
         var side = new JPanel(new BorderLayout());
         side.setPreferredSize(new Dimension(198,0)); side.setBackground(NAVY);
@@ -111,6 +119,10 @@ final class Desktop extends JFrame {
     }
 
     private int dept() { return department.getSelectedIndex()+1; }
+    /**
+     * Đồng hồ trên màn hình chạy theo giây. Chỉ làm mới dữ liệu khi đổi mốc thời gian cần hiển thị
+     * hoặc có người đến hạn xuất viện.
+     */
     private void updateTime() {
         if (busy) return;
         var t = c.clock.now();
@@ -130,6 +142,7 @@ final class Desktop extends JFrame {
     private boolean due(LocalDateTime time) {
         return earliestDischarge != null && !earliestDischarge.isAfter(time);
     }
+    // Tìm lần xuất viện gần nhất để bộ hẹn giờ biết khi nào cần xử lý giường.
     private void updateSchedule() {
         earliestDischarge = null;
         for (int h = 1; h <= 5; h++) for (int b = 1; b <= 30; b++) {
@@ -142,10 +155,12 @@ final class Desktop extends JFrame {
     private void execute(Session.Command task) {
         execute(task, () -> {});
     }
+    /** Chạy thao tác của nút bấm qua Session. Chỉ cập nhật lựa chọn trên bảng sau khi lưu thành công. */
     private void execute(Session.Command task, Runnable afterRefresh) {
         busy = true;
         try {
             String message = session.apply(() -> {
+                // Giải quyết thuốc quá hạn và lượt xuất viện đến thời điểm nhấn nút trước khi xử lý yêu cầu mới.
                 c.advance(c.clock.now());
                 return task.run();
             });
@@ -156,6 +171,7 @@ final class Desktop extends JFrame {
         } catch (Exception e) { refresh(); error(this,e); }
         finally { busy = false; }
     }
+    // Cho phép nhập mốc mới hoặc tạm dừng để kiểm tra ca trực, hạn thuốc và ngày xuất viện.
     private void editClock() {
         busy = true;
         try {
@@ -172,6 +188,10 @@ final class Desktop extends JFrame {
         finally { busy = false; updateTime(); }
     }
 
+    /**
+     * Đổi trang bằng cách gắn lại bảng, thanh công cụ và các nút của trang mới. Không mang dòng đã
+     * chọn sang trang khác.
+     */
     void showPage(int id) {
         tab = id;
         for (int i = 0; i < links.length; i++) links[i].setBackground(i == tab ? BLUE : NAVY);
@@ -214,10 +234,12 @@ final class Desktop extends JFrame {
         getContentPane().revalidate(); getContentPane().repaint();
     }
 
+    /** Tra ở đây để biết từng nút gọi hàm nào. Ví dụ Call next gọi Clinic.call với borrow bằng false. */
     private JPanel actions() {
         var bar = box(new BorderLayout(0,6));
         if (tab > 0 && tab <= 3) bar.add(secondary("Details",this::details),BorderLayout.WEST);
         switch (tab) {
+            // Edit Patient dùng chung biểu mẫu đăng ký để sửa hồ sơ, triệu chứng, khoa và mức ưu tiên.
             case 0 -> {
                 bar.add(row(secondary("Edit Patient",() -> {
                     Visit v=selected();
@@ -254,6 +276,10 @@ final class Desktop extends JFrame {
         return bar;
     }
 
+    /**
+     * Đọc trạng thái hiện tại và dựng bảng phù hợp với trang. Dữ liệu trên bảng chỉ là một phần của dữ
+     * liệu trong hệ thống.
+     */
     private void refresh() {
         var r = c.reception;
         var now = c.time();
@@ -270,6 +296,7 @@ final class Desktop extends JFrame {
         }
         if (tab == 0) {
             var room = r.room(hospital,dept());
+            // Lấy bản sao đã sắp xếp để vẽ bảng. Gốc của heap thật vẫn quyết định lượt tiếp theo.
             var tickets = room.ordered();
             int urgent = 0, alerts = 0;
             table.begin("Visit","Patient","Priority","Arrival","Wait","Patient ID");
@@ -279,6 +306,7 @@ final class Desktop extends JFrame {
                 if (t.priority() <= 2) urgent++;
                 boolean warning = t.warning(now);
                 if (warning) alerts++;
+                // Tính số ca khẩn và số cảnh báo trước khi lọc để thẻ thống kê phản ánh cả khoa.
                 if (level.getSelectedIndex() != 0 && level.getSelectedIndex() != t.priority()) continue;
                 if (!matches(q,v,name)) continue;
                 String wait = (warning ? "!  " : "") + Duration.between(t.joined(),now).toMinutes()+" min";
@@ -304,6 +332,7 @@ final class Desktop extends JFrame {
             hint.setText(HOSPITALS[hospital-1]+" patients only    •    Select an unidentified patient to merge records.");
         } else if (tab == 7) {
             table.begin("Time","Site","Visit","Patient","Event");
+            // Nhập P1 phải khớp đúng mã bệnh nhân. Nếu tìm trong cả ghi chú, có thể lẫn sự kiện của người khác.
             String patientKey = q.strip().matches("p[0-9]+") ? q.strip() : null;
             for (int i = r.eventCount()-1; i >= 0; i--) {
                 if (!records.includes(r,i)) continue;
@@ -322,6 +351,7 @@ final class Desktop extends JFrame {
             table.finish(163,54,59,146,364);
             hint.setText(HOSPITALS[hospital-1]+" activity only   •   Select an event for its full text");
         } else {
+            // Dùng chung một bảng cho đang khám, đang chăm sóc và vắng mặt. Chỉ lấy lượt thuộc viện đang mở.
             Stage stage = tab == 1 ? Stage.EXAM : tab == 2 ? Stage.CARE : Stage.ABSENT;
             table.begin("Visit","Patient","Department","Priority",tab==1 ? "Doctor" : "Status");
             for (int i = r.visitCount(); i >= 1; i--) {
@@ -346,6 +376,7 @@ final class Desktop extends JFrame {
         return ("V"+v.id+" P"+v.patientId()+" "+name).toLowerCase().contains(q);
     }
     private void choose() { JOptionPane.showMessageDialog(this,"Select a row first."); }
+    // Tra theo mã lượt đã lưu trong dòng. Không dùng số thứ tự trên màn hình vì bảng có thể đã lọc hoặc sắp xếp lại.
     private Visit selected() {
         int id = table.selectedId();
         if (id < 1) { choose(); return null; }
@@ -382,6 +413,10 @@ final class Desktop extends JFrame {
         view.setFont(font(15,false)); view.setEditable(false); view.setLineWrap(true); view.setWrapStyleWord(true);
         JOptionPane.showMessageDialog(this,new JScrollPane(view),"Visit V"+v.id,JOptionPane.PLAIN_MESSAGE);
     }
+    /**
+     * Sau đăng ký, sửa khoa, chuyển khám hoặc quay lại từ No-shows, mở đúng khoa và chọn đúng lượt.
+     * Xóa bộ lọc cũ để tránh tình huống đã chuyển thành công nhưng người dùng không thấy bệnh nhân.
+     */
     private void revealQueue(Visit v) {
         department.setSelectedIndex(v.department()-1);
         level.setSelectedIndex(0);
@@ -390,6 +425,7 @@ final class Desktop extends JFrame {
         validate();
         table.reveal(v.id);
     }
+    // Bác sĩ kết thúc phần khám ở khoa cũ. Khoa mới tính giờ chờ từ lúc chuyển.
     private void refer() {
         Visit v = selected();
         if (v==null) return;
@@ -400,6 +436,7 @@ final class Desktop extends JFrame {
                 return "";
             }, () -> revealQueue(v));
     }
+    // Hộp thoại chỉ thu thập lựa chọn. Bấm No ở bước xác nhận thì không gọi lệnh kết thúc khám.
     private void finish() {
         Visit v = selected();
         if (v==null) return;
@@ -411,6 +448,7 @@ final class Desktop extends JFrame {
         if (confirm(c.prescription(diagnoses[i])+"\nConfirm this simulated exam and prescription?"))
             execute(() -> c.finish(v,i));
     }
+    // Chọn hồ sơ đã xác định danh tính trong cùng viện để nhận toàn bộ lượt của hồ sơ tạm.
     private void selectMerge() {
         int source = table.selectedId();
         if (source<1) { choose(); return; }
@@ -459,6 +497,10 @@ final class Desktop extends JFrame {
     private void register(int existing) {
         patientForm(existing,false,null);
     }
+    /**
+     * Biểu mẫu dùng chung. existing bằng 0 khi thêm mới, editing để sửa hồ sơ, queued có giá trị khi
+     * sửa từ hàng đợi.
+     */
     private void patientForm(int existing, boolean editing,Visit queued) {
         var name = new JTextField();
         var cccd = new JTextField();
@@ -489,6 +531,7 @@ final class Desktop extends JFrame {
             if (!ok) return;
             var match=p.temporary() ? c.reception.byCccd(cccd.getText()) : null;
             if (match!=null && !confirmMerge(existing,match.id())) return;
+            // Cho phép sửa triệu chứng bệnh nhân cấp cứu mà chưa cần biết tên và ngày sinh.
             boolean keepUnknown=queued!=null && p.temporary() && name.getText().isBlank()
                     && birth.getText().isBlank() && cccd.getText().isBlank()
                     && phone.getText().isBlank() && address.getText().isBlank()
@@ -498,6 +541,7 @@ final class Desktop extends JFrame {
                     && p.gender().equals(gender.getSelectedItem()) && p.phone().equals(phone.getText())
                     && p.address().equals(address.getText()));
             int destination=unit.getSelectedIndex()+1, urgency=priority.getSelectedIndex()+1;
+            // Mở biểu mẫu chỉ để xem rồi bấm OK thì giữ nguyên bộ lọc, thứ tự chờ và lịch sử.
             if (sameProfile && (queued==null || (queued.department()==destination
                     && queued.priority()==urgency && queued.symptoms().equals(symptoms.getText())))) return;
             execute(() -> {
@@ -508,6 +552,8 @@ final class Desktop extends JFrame {
                             phone.getText(),address.getText(),c.time().toLocalDate());
                 if (queued!=null) {
                     c.reception.correctSymptoms(queued,symptoms.getText(),c.time());
+                    // Sửa nhầm khoa giữ nguyên phiếu. Chỉ khi đổi cả mức ưu tiên mới đặt lại mốc xét
+                    // thứ tự trong mức mới.
                     if (queued.department()!=destination) c.moveDepartment(queued,destination);
                     if (queued.priority()!=urgency) c.reception.change(queued,urgency,c.time());
                 }
@@ -519,6 +565,7 @@ final class Desktop extends JFrame {
             return;
         }
         var unknown = new JCheckBox("Unidentified patient");
+        // Khi chưa xác định danh tính, bỏ qua thông tin cá nhân và chỉ cho chọn hai mức khẩn nhất lúc tiếp nhận.
         unknown.addActionListener(e -> {
             boolean temp = unknown.isSelected();
             for (var field : new JComponent[]{name,birth,cccd,gender,phone,address}) field.setEnabled(!temp);
@@ -540,7 +587,8 @@ final class Desktop extends JFrame {
                     priority.getSelectedIndex()+1,symptoms.getText(),c.time());
             return "Registered P"+pid+"   /   V"+visit.id+" in "+unit.getSelectedItem();
         }, () -> {
-            // Registration appends exactly one visit. Only change selection after the save succeeds.
+            // Đăng ký thành công mới có thêm một lượt. Chỉ chọn dòng vừa thêm sau khi lưu để tránh mở
+            // nhầm bệnh nhân cũ.
             Visit registered = c.reception.visit(c.reception.visitCount());
             if (tab == 0) revealQueue(registered);
             else {
@@ -549,6 +597,7 @@ final class Desktop extends JFrame {
             }
         });
     }
+    // Nhập số lượng và hạn dùng vào kho của viện đang mở, đồng thời ghi lịch sử nhập thuốc.
     private void stock() {
         var drug = new JComboBox<String>();
         for (int i = 1; i <= 30; i++) drug.addItem(c.resources.medicineName(i));

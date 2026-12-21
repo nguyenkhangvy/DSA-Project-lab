@@ -17,7 +17,7 @@ import javax.swing.table.DefaultTableModel;
 import medicare.resources.ResourceService.Batch;
 import medicare.resources.ResourceService.Waiting;
 
-/** Read-only view of beds, bed waiting list and pharmacy inventory for one hospital. */
+/** Màn hình chỉ đọc của một bệnh viện, gồm giường đang dùng, hàng chờ giường và kho thuốc. */
 public final class ResourcesPanel extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -65,6 +65,7 @@ public final class ResourcesPanel extends JPanel {
         return t == null ? "" : TIME.format(t);
     }
 
+    /** Lấy lại số giường trống, danh sách chờ và lượng thuốc của đúng viện đang chọn tại giờ mô phỏng. */
     public void refresh(int hospital, LocalDateTime now) {
         if (now == null) throw new IllegalArgumentException("Missing time");
         LocalDate day = now.toLocalDate();

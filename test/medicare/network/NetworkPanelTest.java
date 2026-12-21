@@ -10,7 +10,7 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 
-/** Builds the panel headlessly and reads what an operator would see. */
+/** Dựng bảng không cần mở cửa sổ và kiểm tra đúng nội dung mà nhân viên sẽ thấy. */
 public final class NetworkPanelTest {
     private static final LocalDateTime MORNING = LocalDateTime.of(2026, 12, 20, 8, 0);
 

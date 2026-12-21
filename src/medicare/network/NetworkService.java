@@ -8,17 +8,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Road network and doctor roster shared by the five hospitals.
- * The caller supplies every timestamp and must never move time backwards.
+ * Quản lý đường đi và bác sĩ của năm bệnh viện.
+ * Mọi mốc thời gian do lớp gọi truyền vào và phải đi theo chiều tiến.
  */
 public final class NetworkService {
     public static final int HOSPITALS = 5;
     public static final int DEPARTMENTS = 5;
     public static final int DOCTORS = 150;
 
-    /** A donor must keep one idle doctor after lending one. */
+    /** Viện cho mượn phải còn ít nhất một bác sĩ rảnh sau khi cử người đi. */
     static final int MIN_IDLE_AT_DONOR = 2;
-    /** Package access lets the panel draw the same roads that Dijkstra uses. */
+    /** Màn hình bản đồ dùng chính đồ thị mà thuật toán Dijkstra dùng để tính đường đi. */
     static final int[][] ROADS = {
         {1, 2, 4}, {1, 3, 9}, {2, 3, 3}, {2, 4, 6}, {2, 5, 8}, {3, 5, 4}, {4, 5, 2}
     };
@@ -44,7 +44,7 @@ public final class NetworkService {
         for (int[] road : ROADS) roads.addRoad(road[0], road[1], road[2]);
     }
 
-    /** IDs 1..150 run by hospital, department, shift and then position in the team. */
+    /** Mã 1 đến 150 được đánh theo bệnh viện, khoa, ca trực rồi vị trí trong kíp. */
     private static Doctor[] createDoctors() {
         Doctor[] all = new Doctor[DOCTORS + 1];
         int id = 1;
@@ -61,12 +61,16 @@ public final class NetworkService {
         return all;
     }
 
-    /** Closest eligible hospital other than the source, then lowest ID. Null if none. */
+    /**
+     * Chọn viện đủ điều kiện gần nhất, loại nơi yêu cầu. Nếu bằng nhau chọn mã nhỏ hơn. Trả null nếu
+     * không có nơi phù hợp.
+     */
     public Route nearest(int source, boolean[] eligible) {
         checkHospital(source);
         if (eligible == null || eligible.length != HOSPITALS + 1) {
             throw new IllegalArgumentException("Eligibility mask needs indexes 0.." + HOSPITALS);
         }
+        // Tính đường qua mọi viện trước. Một viện không đủ điều kiện nhận bệnh nhân vẫn có thể nằm trên đường đi.
         RoadGraph.Paths paths = roads.shortestPaths(source);
         int best = 0;
         for (int h = 1; h <= HOSPITALS; h++) {
@@ -76,20 +80,20 @@ public final class NetworkService {
         return best == 0 ? null : new Route(best, paths.distanceTo(best), paths.pathTo(best));
     }
 
-    /** Reserves the fairest idle doctor on duty, or returns null without any change. */
+    /** Chọn và đánh dấu bận cho một bác sĩ tại chỗ theo quy tắc phân công. Trả null nếu không ai rảnh. */
     public Assignment assignLocal(int hospital, int department, LocalDateTime now) {
         checkTeam(hospital, department, now);
         return reserve(hospital, department, hospital, now);
     }
 
-    /** Reserves one doctor from the nearest hospital that has at least two idle, or null. */
+    /** Mượn bác sĩ từ viện gần nhất có ít nhất hai người rảnh cùng khoa. Trả null nếu không thể mượn. */
     public Assignment borrow(int hospital, int department, LocalDateTime now) {
         checkTeam(hospital, department, now);
         Route route = nearest(hospital, doctorDonors(hospital, department, now));
         return route == null ? null : reserve(route.hospital(), department, hospital, now);
     }
 
-    /** Ends an exam or a no-show. The doctor is idle at the home hospital immediately. */
+    /** Kết thúc khám hoặc ghi nhận vắng mặt. Bác sĩ ngừng phục vụ và trở về viện gốc. */
     public void release(int doctorId, boolean completed, LocalDateTime now) {
         Doctor doctor = doctor(doctorId);
         checkTime(now);
@@ -102,13 +106,13 @@ public final class NetworkService {
         doctor.finish(completed, now);
     }
 
-    /** Current reservation of this doctor, or null when idle. */
+    /** Tra nhiệm vụ hiện tại của bác sĩ. Kết quả null nghĩa là không có lượt khám đang phụ trách. */
     public Assignment assignmentOf(int doctorId) {
         Doctor d = doctor(doctorId);
         return d.serving == 0 ? null : new Assignment(d.id, d.hospital, d.department, d.serving);
     }
 
-    /** Idle doctors of the home roster who are on duty at this time. */
+    /** Đếm bác sĩ thuộc viện này, đang trong ca và chưa nhận lượt khám. */
     public int idleDoctors(int hospital, int department, LocalDateTime now) {
         checkTeam(hospital, department, now);
         Shift shift = Shift.at(now);
@@ -120,7 +124,7 @@ public final class NetworkService {
         return count;
     }
 
-    /** Hospitals able to lend a doctor. Index 0 is unused and the requester is always false. */
+    /** Mảng đánh dấu viện có thể cho mượn người. Bỏ qua ô 0 và luôn loại chính viện yêu cầu. */
     public boolean[] doctorDonors(int requester, int department, LocalDateTime now) {
         checkTeam(requester, department, now);
         boolean[] eligible = new boolean[HOSPITALS + 1];
@@ -136,7 +140,7 @@ public final class NetworkService {
             + FAMILY_NAMES[index / GIVEN_NAMES.length];
     }
 
-    /** Writes the format number, then five fields for each doctor in ID order. */
+    /** Ghi phiên bản định dạng rồi ghi năm trường trạng thái của từng bác sĩ theo thứ tự mã. */
     public void writeTo(DataOutput out) throws IOException {
         out.writeInt(FORMAT);
         for (int id = 1; id <= DOCTORS; id++) {
@@ -149,12 +153,12 @@ public final class NetworkService {
         }
     }
 
-    /** Replaces the state only after the complete section has been read and validated. */
+    /** Chỉ thay dữ liệu đang dùng sau khi đã đọc và kiểm tra xong toàn bộ phần bác sĩ. */
     public void readFrom(DataInput in) throws IOException {
         prepareRestore(in).run();
     }
 
-    /** Defer the swap until the other checkpoint sections are also validated. */
+    /** Trì hoãn việc thay mảng bác sĩ cho tới khi các phần khác của bản lưu cũng được kiểm tra xong. */
     public Runnable prepareRestore(DataInput in) throws IOException {
         int format = in.readInt();
         if (format != FORMAT) throw new IOException("Unsupported network format " + format);
@@ -184,25 +188,30 @@ public final class NetworkService {
         out.writeUTF(time == null ? "" : time.toString());
     }
 
-    /** Linear scan of one team. Nothing changes until a doctor has been found. */
+    /**
+     * Duyệt tuyến tính từng bác sĩ trong một kíp. Chỉ đổi trạng thái sau khi tìm được người phù hợp nhất.
+     */
     private Assignment reserve(int home, int department, int serving, LocalDateTime now) {
         Shift shift = Shift.at(now);
         int first = firstId(home, department, shift.index());
+        // Chưa chọn ai. Duyệt từng người trong kíp và giữ người tốt nhất trong số đã xét.
         Doctor best = null;
         for (int id = first; id < first + TEAM; id++) {
             Doctor d = doctors[id];
             if (d.available(shift) && (best == null || d.before(best, shift))) best = d;
         }
         if (best == null) return null;
+        // Chỉ đến đây mới đánh dấu bận, tránh giữ chỗ cho những người đã bị loại khi so sánh.
         best.start(serving, shift, now);
         return assignmentOf(best.id);
     }
 
+    // Mỗi kíp chiếm một đoạn liên tiếp trong mảng. Tính ô đầu để chỉ duyệt đúng khoa và đúng ca.
     private static int firstId(int hospital, int department, int shift) {
         return (((hospital - 1) * DEPARTMENTS + department - 1) * SHIFTS + shift) * TEAM + 1;
     }
 
-    /** Package access gives the read-only panel its roster rows. */
+    /** Cho bảng danh sách trong cùng gói đọc thông tin bác sĩ theo mã. */
     Doctor doctor(int id) {
         if (id < 1 || id > DOCTORS) throw new IllegalArgumentException("Unknown doctor " + id);
         return doctors[id];
