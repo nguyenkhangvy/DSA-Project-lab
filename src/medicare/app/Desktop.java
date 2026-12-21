@@ -10,6 +10,8 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import medicare.dsa.DynamicArray;
+import medicare.dsa.MergeSort;
 import medicare.network.NetworkPanel;
 import medicare.resources.ResourcesPanel;
 import medicare.reception.Reception.Stage;
@@ -40,6 +42,8 @@ final class Desktop extends JFrame {
     private final JPanel toolbar = box(new FlowLayout(FlowLayout.RIGHT,6,0));
     private final JComboBox<String> department = new JComboBox<>(DEPARTMENTS);
     private final JComboBox<String> level = new JComboBox<>();
+    private final JComboBox<String> historyOrder =
+            new JComboBox<>(new String[]{"Newest first","Oldest first","Patient ID"});
     private final VisitTable table = new VisitTable();
     private final HospitalRecords records;
     private final JTextField search = new JTextField(16);
@@ -49,6 +53,7 @@ final class Desktop extends JFrame {
     private int tab;
     private boolean busy;
     private LocalDateTime earliestDischarge;
+    private LocalDateTime nextWaitRefresh;
 
     // Đóng rồi mở cửa sổ khác khi đổi viện. Mỗi cửa sổ chỉ giữ bộ lọc và lựa chọn của viện đang xem.
     Desktop(Session session, int hospital, Runnable switchHospital) {
@@ -79,7 +84,7 @@ final class Desktop extends JFrame {
         body.add(page); body.add(hint,BorderLayout.SOUTH); add(body);
         level.addItem("All priorities");
         for (String item : LEVELS) level.addItem(item);
-        for (JComboBox<?> combo : new JComboBox<?>[]{department,level}) {
+        for (JComboBox<?> combo : new JComboBox<?>[]{department,level,historyOrder}) {
             combo.setFont(font(14,false)); combo.setBackground(WHITE);
             combo.addActionListener(e -> refresh());
         }
@@ -129,7 +134,7 @@ final class Desktop extends JFrame {
         clock.setText((c.clock.paused() ? "Paused   " : "") + STAMP.format(t) + "    /    Edit time");
         if (t.isAfter(c.time()) && (t.getMinute()!=c.time().getMinute()
                 || !t.toLocalDate().equals(c.time().toLocalDate()) || t.getHour()!=c.time().getHour()
-                || due(t))) {
+                || due(t) || (tab==0 && nextWaitRefresh!=null && !t.isBefore(nextWaitRefresh)))) {
             try {
                 boolean newDay = !t.toLocalDate().equals(c.time().toLocalDate());
                 if (newDay || due(t)) session.apply(() -> { c.advance(t); return ""; });
@@ -152,11 +157,14 @@ final class Desktop extends JFrame {
         }
     }
 
-    private void execute(Session.Command task) {
-        execute(task, () -> {});
+    private boolean execute(Session.Command task) {
+        return execute(task, () -> {});
     }
-    /** Chạy thao tác của nút bấm qua Session. Chỉ cập nhật lựa chọn trên bảng sau khi lưu thành công. */
-    private void execute(Session.Command task, Runnable afterRefresh) {
+    /**
+     * Chạy thao tác của nút bấm qua Session. Chỉ cập nhật lựa chọn trên bảng sau khi lưu thành công.
+     * Trả false khi bị từ chối để biểu mẫu mở lại với đúng những gì đã nhập.
+     */
+    private boolean execute(Session.Command task, Runnable afterRefresh) {
         busy = true;
         try {
             String message = session.apply(() -> {
@@ -168,8 +176,28 @@ final class Desktop extends JFrame {
             refresh();
             afterRefresh.run();
             if (!message.isEmpty()) JOptionPane.showMessageDialog(this,message,"MediCare",JOptionPane.PLAIN_MESSAGE);
-        } catch (Exception e) { refresh(); error(this,e); }
+            return true;
+        } catch (Exception e) { refresh(); error(this,e); return false; }
         finally { busy = false; }
+    }
+    // Đổi lỗi đọc ngày, giờ và số của Java thành hướng dẫn nhập cụ thể.
+    private static LocalDate readDate(JTextField field) {
+        try { return LocalDate.parse(field.getText().strip()); }
+        catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("Enter a real date as YYYY-MM-DD, for example 2027-12-31.");
+        }
+    }
+    private static LocalDateTime readTime(JTextField field) {
+        try { return LocalDateTime.parse(field.getText().strip(),STAMP); }
+        catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("Enter the time as YYYY-MM-DD HH:mm:ss, for example 2026-12-31 08:30:00.");
+        }
+    }
+    private static int readQuantity(JTextField field) {
+        try { return Integer.parseInt(field.getText().strip()); }
+        catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Enter the quantity as a whole number, for example 20.");
+        }
     }
     // Cho phép nhập mốc mới hoặc tạm dừng để kiểm tra ca trực, hạn thuốc và ngày xuất viện.
     private void editClock() {
@@ -178,14 +206,16 @@ final class Desktop extends JFrame {
             var date = new JTextField(STAMP.format(c.clock.now()));
             var pause = new JCheckBox("Pause simulated time",c.clock.paused());
             var reset = new JCheckBox("Use current Windows time");
-            if (form(this,"System clock","YYYY-MM-DD HH:mm:ss",date,"",pause,"",reset)) {
-                var t = reset.isSelected() ? ClinicClock.realTime() : LocalDateTime.parse(date.getText().strip(),STAMP);
-                session.apply(() -> { c.adjust(t,pause.isSelected()); return ""; });
-                updateSchedule();
-                refresh();
+            while (form(this,"System clock","YYYY-MM-DD HH:mm:ss",date,"",pause,"",reset)) {
+                try {
+                    var t = reset.isSelected() ? ClinicClock.realTime() : readTime(date);
+                    session.apply(() -> { c.adjust(t,pause.isSelected()); return ""; });
+                    updateSchedule();
+                    refresh();
+                    break;
+                } catch (Exception e) { error(this,e); }
             }
-        } catch (Exception e) { error(this,e); }
-        finally { busy = false; updateTime(); }
+        } finally { busy = false; updateTime(); }
     }
 
     /**
@@ -218,6 +248,7 @@ final class Desktop extends JFrame {
                 top.add(stats,BorderLayout.NORTH);
                 tools.add(row(department,level),BorderLayout.EAST);
             }
+            if (id == 7) tools.add(row(historyOrder),BorderLayout.EAST);
             top.add(tools,BorderLayout.SOUTH);
             page.add(top,BorderLayout.NORTH);
             JPanel list = card(new BorderLayout());
@@ -270,11 +301,22 @@ final class Desktop extends JFrame {
             case 7 -> bar.add(secondary("Read full event",() -> {
                 int index=table.selectedId()-1;
                 if (index<0 || !records.includes(c.reception,index)) choose();
-                else JOptionPane.showMessageDialog(this,c.reception.event(index).detail());
+                else {
+                    var detail=new JTextArea(c.reception.event(index).detail(),7,38);
+                    detail.setFont(font(15,false));
+                    detail.setEditable(false);
+                    detail.setLineWrap(true);
+                    detail.setWrapStyleWord(true);
+                    detail.setCaretPosition(0);
+                    JOptionPane.showMessageDialog(this,new JScrollPane(detail),"Event details",JOptionPane.PLAIN_MESSAGE);
+                }
             }),BorderLayout.WEST);
         }
         return bar;
     }
+
+    /** Một dòng lịch sử đã qua bộ lọc. index là vị trí sự kiện, cũng là thứ tự xảy ra. */
+    private record HistoryRow(int index, int patientId, String visit, String patient) {}
 
     /**
      * Đọc trạng thái hiện tại và dựng bảng phù hợp với trang. Dữ liệu trên bảng chỉ là một phần của dữ
@@ -283,7 +325,7 @@ final class Desktop extends JFrame {
     private void refresh() {
         var r = c.reception;
         var now = c.time();
-        String q = search.getText().toLowerCase();
+        String q = search.getText().strip().toLowerCase();
         if (tab == 5) {
             network.refresh(hospital,now);
             hint.setText("Request a doctor from Patient queue when your local team is busy.");
@@ -298,6 +340,7 @@ final class Desktop extends JFrame {
             var room = r.room(hospital,dept());
             // Lấy bản sao đã sắp xếp để vẽ bảng. Gốc của heap thật vẫn quyết định lượt tiếp theo.
             var tickets = room.ordered();
+            nextWaitRefresh=null;
             int urgent = 0, alerts = 0;
             table.begin("Visit","Patient","Priority","Arrival","Wait","Patient ID");
             for (var t : tickets) {
@@ -305,11 +348,16 @@ final class Desktop extends JFrame {
                 var name = r.patient(v.patientId()).name();
                 if (t.priority() <= 2) urgent++;
                 boolean warning = t.warning(now);
+                // Phút chờ bắt đầu từ giây vào hàng. Mốc cảnh báo có thể khác nếu vừa đổi ưu tiên.
+                long minutes=Duration.between(t.joined(),now).toMinutes();
+                var next=t.joined().plusMinutes(minutes+1);
+                if (!warning && t.warningAt().isBefore(next)) next=t.warningAt();
+                if (nextWaitRefresh==null || next.isBefore(nextWaitRefresh)) nextWaitRefresh=next;
                 if (warning) alerts++;
                 // Tính số ca khẩn và số cảnh báo trước khi lọc để thẻ thống kê phản ánh cả khoa.
                 if (level.getSelectedIndex() != 0 && level.getSelectedIndex() != t.priority()) continue;
                 if (!matches(q,v,name)) continue;
-                String wait = (warning ? "!  " : "") + Duration.between(t.joined(),now).toMinutes()+" min";
+                String wait = (warning ? "!  " : "") + minutes+" min";
                 table.append(v.id,"V"+v.id,name,LEVELS[t.priority()-1],v.arrival.format(HM),wait,"P"+v.patientId());
             }
             table.finish(80,186,150,90,104,96);
@@ -334,19 +382,31 @@ final class Desktop extends JFrame {
             table.begin("Time","Site","Visit","Patient","Event");
             // Nhập P1 phải khớp đúng mã bệnh nhân. Nếu tìm trong cả ghi chú, có thể lẫn sự kiện của người khác.
             String patientKey = q.strip().matches("p[0-9]+") ? q.strip() : null;
+            var rows = new DynamicArray<HistoryRow>();
             for (int i = r.eventCount()-1; i >= 0; i--) {
                 if (!records.includes(r,i)) continue;
                 var e = r.event(i);
-                int visitId=records.visitId(e);
+                int visitId=records.visitId(e), patientId=0;
                 String patient = "";
                 if (visitId > 0) {
-                    int p = r.visit(visitId).patientId();
+                    int p = patientId = r.visit(visitId).patientId();
                     if (patientKey != null && !patientKey.equals("p"+p)) continue;
                     patient = "P"+p+"  "+r.patient(p).name();
                 } else if (patientKey != null) continue;
                 String visitLabel=visitId==0?"—":"V"+visitId;
                 if (patientKey == null && !(patient+" "+visitLabel+" "+e.detail()).toLowerCase().contains(q)) continue;
-                table.append(i+1,e.at().format(STAMP),"H0"+hospital,visitLabel,patient,e.detail());
+                rows.add(new HistoryRow(i,patientId,visitLabel,patient));
+            }
+            // Đã gom từ mới đến cũ. Merge sort ổn định nên khi xếp theo bệnh nhân, mỗi người vẫn có sự kiện
+            // mới ở trên. Sự kiện không gắn với bệnh nhân nằm cuối.
+            int order = historyOrder.getSelectedIndex();
+            if (order == 1) MergeSort.sort(rows,(a,b) -> a.index() < b.index());
+            if (order == 2) MergeSort.sort(rows,(a,b) -> a.patientId() > 0
+                    && (b.patientId() == 0 || a.patientId() < b.patientId()));
+            for (int i = 0; i < rows.size(); i++) {
+                var h = rows.get(i);
+                var e = r.event(h.index());
+                table.append(h.index()+1,e.at().format(STAMP),"H0"+hospital,h.visit(),h.patient(),e.detail());
             }
             table.finish(163,54,59,146,364);
             hint.setText(HOSPITALS[hospital-1]+" activity only   •   Select an event for its full text");
@@ -430,11 +490,12 @@ final class Desktop extends JFrame {
         Visit v = selected();
         if (v==null) return;
         var combo = new JComboBox<>(DEPARTMENTS); combo.setSelectedIndex(v.department()-1);
-        if (form(this,"Finish exam and refer","Department",combo))
-            execute(() -> {
+        while (form(this,"Finish exam and refer","Department",combo))
+            // Sau một lần bị từ chối, các lượt được đọc lại từ bản chụp. Tra theo mã để lấy đúng đối tượng mới.
+            if (execute(() -> {
                 c.moveDepartment(v,combo.getSelectedIndex()+1);
                 return "";
-            }, () -> revealQueue(v));
+            }, () -> revealQueue(c.reception.visit(v.id)))) return;
     }
     // Hộp thoại chỉ thu thập lựa chọn. Bấm No ở bước xác nhận thì không gọi lệnh kết thúc khám.
     private void finish() {
@@ -454,7 +515,9 @@ final class Desktop extends JFrame {
         if (source<1) { choose(); return; }
         var r = c.reception;
         if (!r.patient(source).temporary()) {
-            JOptionPane.showMessageDialog(this,"Select the Unknown Patient record first.");
+            JOptionPane.showMessageDialog(this,r.patient(source).cccd().isEmpty()
+                    ? "Use Edit patient and enter the matching CCCD to merge this record."
+                    : "Select the Unknown Patient record first.");
             return;
         }
         var choices = new JComboBox<String>();
@@ -474,16 +537,16 @@ final class Desktop extends JFrame {
         if (form(this,"Merge records   /   P"+source,"Keep existing patient",choices)) {
             if (choices.getSelectedIndex()<0) { JOptionPane.showMessageDialog(this,"Choose a patient."); return; }
             int target=ids[choices.getSelectedIndex()];
-            if (confirmMerge(source,target)) execute(() -> {
+            if (confirmMerge(source,target,false)) execute(() -> {
                 c.reception.merge(source,target,hospital,c.time());
                 return "Merged into P"+target+"   "+c.reception.patient(target).name();
             });
         }
     }
-    private boolean confirmMerge(int source,int target) {
+    private boolean confirmMerge(int source,int target,boolean verified) {
         var local=records.patients(c.reception);
-        if (!local[source] || !local[target]) {
-            JOptionPane.showMessageDialog(this,"Only records at this hospital can be merged.");
+        if (!local[source] || (!local[target] && !verified)) {
+            JOptionPane.showMessageDialog(this,"Check the CCCD, full name and birth date.");
             return false;
         }
         var p=c.reception.patient(target);
@@ -496,6 +559,24 @@ final class Desktop extends JFrame {
     }
     private void register(int existing) {
         patientForm(existing,false,null);
+    }
+    // Dùng lại chính các ô vừa nhập sau khi báo lỗi để nhân viên chỉ cần sửa ngày sinh.
+    private boolean identityForm(String title, JCheckBox unknown, JTextField birth, JTextField cccd,
+                                 boolean temporary, Object... fields) {
+        while (form(this,title,fields)) {
+            if (unknown.isSelected()) return true;
+            var target=temporary ? c.reception.byCccd(cccd.getText()) : null;
+            if (birth.getText().isBlank() && target!=null && records.patients(c.reception)[target.id()]) return true;
+            try {
+                if (!LocalDate.parse(birth.getText().strip()).isAfter(c.clock.now().toLocalDate())) return true;
+            } catch (java.time.format.DateTimeParseException invalid) {
+                // Ngày không tồn tại và ngày trong tương lai đều quay về cùng biểu mẫu.
+            }
+            JOptionPane.showMessageDialog(this,"Enter a valid birth date (YYYY-MM-DD) on or before today.",
+                    "Check birth date",JOptionPane.WARNING_MESSAGE);
+            birth.selectAll();
+        }
+        return false;
     }
     /**
      * Biểu mẫu dùng chung. existing bằng 0 khi thêm mới, editing để sửa hồ sơ, queued có giá trị khi
@@ -514,6 +595,24 @@ final class Desktop extends JFrame {
         unit.setSelectedIndex(queued==null ? dept()-1 : queued.department()-1);
         var priority = new JComboBox<>(LEVELS);
         priority.setSelectedIndex(queued==null ? 4 : queued.priority()-1);
+        var unknown = new JCheckBox("Unidentified patient");
+        // Dùng chung quy tắc nhận diện cho cả đăng ký và chỉnh sửa. Hồ sơ đã biết danh tính
+        // không được chuyển ngược thành hồ sơ tạm vì có thể đã có nhiều lượt khám.
+        boolean temporary = existing>0 && c.reception.patient(existing).temporary();
+        unknown.setEnabled(existing==0 || temporary);
+        unknown.addActionListener(e -> {
+            boolean temp = unknown.isSelected();
+            for (var field : new JComponent[]{name,birth,cccd,gender,phone,address}) field.setEnabled(!temp);
+            int previous = priority.getSelectedIndex();
+            priority.setModel(new DefaultComboBoxModel<>(temp ? new String[]{LEVELS[0],LEVELS[1]} : LEVELS));
+            // Với dữ liệu cũ ở mức 3–5, để trống lựa chọn thay vì tự nâng mức khi mở biểu mẫu.
+            if (queued==null) priority.setSelectedIndex(temp ? 1 : 4);
+            else {
+                int index = previous>=0 && previous<priority.getItemCount() ? previous : queued.priority()-1;
+                priority.setSelectedIndex(index<priority.getItemCount() ? index : -1);
+            }
+        });
+        if (temporary) unknown.doClick(0);
         if (editing) {
             var p = c.reception.patient(existing);
             if (!p.temporary()) { name.setText(p.name()); birth.setText(p.birthText()); }
@@ -521,67 +620,77 @@ final class Desktop extends JFrame {
             phone.setText(p.phone()); address.setText(p.address());
             if (queued!=null) symptoms.setText(queued.symptoms());
             String title="Edit patient   /   P"+existing;
-            boolean ok=queued==null
-                    ? form(this,title,"Full name",name,"Birth (YYYY-MM-DD)",birth,
-                            "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address)
-                    : form(this,title+"   /   V"+queued.id,"Arrival",new JLabel(STAMP.format(queued.arrival)),
-                            "Full name",name,"Birth (YYYY-MM-DD)",birth,"CCCD (optional)",cccd,
-                            "Gender",gender,"Phone",phone,"Address",address,
-                            "Symptoms",symptoms,"Department",unit,"Priority",priority);
-            if (!ok) return;
-            var match=p.temporary() ? c.reception.byCccd(cccd.getText()) : null;
-            if (match!=null && !confirmMerge(existing,match.id())) return;
-            // Cho phép sửa triệu chứng bệnh nhân cấp cứu mà chưa cần biết tên và ngày sinh.
-            boolean keepUnknown=queued!=null && p.temporary() && name.getText().isBlank()
-                    && birth.getText().isBlank() && cccd.getText().isBlank()
-                    && phone.getText().isBlank() && address.getText().isBlank()
-                    && "Unknown".equals(gender.getSelectedItem());
-            boolean sameProfile=keepUnknown || (!p.temporary() && p.name().equals(name.getText())
-                    && p.birthText().equals(birth.getText()) && p.cccd().equals(cccd.getText())
-                    && p.gender().equals(gender.getSelectedItem()) && p.phone().equals(phone.getText())
-                    && p.address().equals(address.getText()));
-            int destination=unit.getSelectedIndex()+1, urgency=priority.getSelectedIndex()+1;
-            // Mở biểu mẫu chỉ để xem rồi bấm OK thì giữ nguyên bộ lọc, thứ tự chờ và lịch sử.
-            if (sameProfile && (queued==null || (queued.department()==destination
-                    && queued.priority()==urgency && queued.symptoms().equals(symptoms.getText())))) return;
-            execute(() -> {
-                if (match!=null) c.reception.merge(existing,match.id(),hospital,c.time());
-                else if (!sameProfile)
-                    c.reception.updatePatient(existing,name.getText(),cccd.getText(),
-                            LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
-                            phone.getText(),address.getText(),c.time().toLocalDate());
-                if (queued!=null) {
-                    c.reception.correctSymptoms(queued,symptoms.getText(),c.time());
-                    // Sửa nhầm khoa giữ nguyên phiếu. Chỉ khi đổi cả mức ưu tiên mới đặt lại mốc xét
-                    // thứ tự trong mức mới.
-                    if (queued.department()!=destination) c.moveDepartment(queued,destination);
-                    if (queued.priority()!=urgency) c.reception.change(queued,urgency,c.time());
+            while (true) {
+                // Nếu lần lưu trước bị từ chối, dữ liệu đã được khôi phục nên phải tra lại lượt theo mã.
+                Visit live=queued==null ? null : c.reception.visit(queued.id);
+                boolean ok=queued==null
+                        ? identityForm(title,unknown,birth,cccd,temporary,"Identity",unknown,"Full name",name,"Birth (YYYY-MM-DD)",birth,
+                                "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address)
+                        : identityForm(title+"   /   V"+queued.id,unknown,birth,cccd,temporary,"Arrival",new JLabel(STAMP.format(queued.arrival)),
+                                "Identity",unknown,"Full name",name,"Birth (YYYY-MM-DD)",birth,"CCCD (optional)",cccd,
+                                "Gender",gender,"Phone",phone,"Address",address,
+                                "Symptoms",symptoms,"Department",unit,"Priority",priority);
+                if (!ok) return;
+                // Nếu nhân viên đánh dấu lại ô này, bỏ qua mọi dữ liệu đã gõ ở các ô vừa bị khóa.
+                boolean keepUnknown=unknown.isSelected();
+                var match=p.cccd().isEmpty() && !keepUnknown ? c.reception.byCccd(cccd.getText()) : null;
+                if (match!=null) {
+                    // Khi hồ sơ đích thuộc viện khác, không tiết lộ thông tin trước khi khớp cả ba trường.
+                    boolean verified=match.name().equalsIgnoreCase(name.getText().strip())
+                            && match.birthText().equals(birth.getText().strip());
+                    if ((!temporary || !name.getText().isBlank() || !birth.getText().isBlank()) && !verified) {
+                        JOptionPane.showMessageDialog(this,"Check the CCCD, full name and birth date.");
+                        continue;
+                    }
+                    if (!confirmMerge(existing,match.id(),verified)) return;
                 }
-                if (match!=null) return "Merged into P"+match.id()+"   "+match.name();
-                return queued==null ? "Updated patient P"+existing : "";
-            }, () -> {
-                if (queued!=null) revealQueue(queued);
-            });
+                // Cho phép sửa triệu chứng bệnh nhân cấp cứu mà chưa cần biết tên và ngày sinh.
+                if (temporary && !keepUnknown && match==null && (name.getText().isBlank() || birth.getText().isBlank())) {
+                    JOptionPane.showMessageDialog(this,"Enter full name and birth date or keep Unidentified patient checked.");
+                    continue;
+                }
+                boolean sameProfile=keepUnknown || (!p.temporary() && p.name().equals(name.getText())
+                        && p.birthText().equals(birth.getText()) && p.cccd().equals(cccd.getText())
+                        && p.gender().equals(gender.getSelectedItem()) && p.phone().equals(phone.getText())
+                        && p.address().equals(address.getText()));
+                int destination=unit.getSelectedIndex()+1;
+                int urgency=queued!=null && priority.getSelectedIndex()<0 ? queued.priority() : priority.getSelectedIndex()+1;
+                // Mở biểu mẫu chỉ để xem rồi bấm OK thì giữ nguyên bộ lọc, thứ tự chờ và lịch sử.
+                if (sameProfile && (queued==null || (queued.department()==destination
+                        && queued.priority()==urgency && queued.symptoms().equals(symptoms.getText())))) return;
+                if (execute(() -> {
+                    if (match!=null) c.reception.merge(existing,match.id(),hospital,c.time());
+                    else if (!sameProfile)
+                        c.reception.updatePatient(existing,name.getText(),cccd.getText(),
+                                readDate(birth),gender.getSelectedItem().toString(),
+                                phone.getText(),address.getText(),c.time().toLocalDate());
+                    if (queued!=null) {
+                        c.reception.correctSymptoms(live,symptoms.getText(),c.time());
+                        // Sửa nhầm khoa giữ nguyên phiếu. Chỉ khi đổi cả mức ưu tiên mới đặt lại mốc xét
+                        // thứ tự trong mức mới.
+                        if (live.department()!=destination) c.moveDepartment(live,destination);
+                        if (live.priority()!=urgency) c.reception.change(live,urgency,c.time());
+                    }
+                    if (match!=null) return "Merged into P"+match.id()+"   "+match.name();
+                    return queued==null ? "Updated patient P"+existing : "";
+                }, () -> {
+                    if (live!=null) revealQueue(live);
+                })) return;
+            }
+        }
+        // Báo trước khi mở biểu mẫu để nhân viên không phải nhập rồi mới biết là bị từ chối.
+        if (existing>0 && c.reception.hasActiveVisit(existing)) {
+            JOptionPane.showMessageDialog(this,"Patient already has an active visit.");
             return;
         }
-        var unknown = new JCheckBox("Unidentified patient");
-        // Khi chưa xác định danh tính, bỏ qua thông tin cá nhân và chỉ cho chọn hai mức khẩn nhất lúc tiếp nhận.
-        unknown.addActionListener(e -> {
-            boolean temp = unknown.isSelected();
-            for (var field : new JComponent[]{name,birth,cccd,gender,phone,address}) field.setEnabled(!temp);
-            priority.setModel(new DefaultComboBoxModel<>(temp ? new String[]{LEVELS[0],LEVELS[1]} : LEVELS));
-            priority.setSelectedIndex(temp ? 1 : 4);
-        });
-        if (existing>0 && c.reception.patient(existing).temporary()) unknown.doClick();
-        boolean ok = existing == 0 ? form(this,"New patient","Identity",unknown,"Full name",name,"Birth (YYYY-MM-DD)",birth,
+        while (existing == 0 ? identityForm("New patient",unknown,birth,cccd,false,"Identity",unknown,"Full name",name,"Birth (YYYY-MM-DD)",birth,
                 "CCCD (optional)",cccd,"Gender",gender,"Phone",phone,"Address",address,
                 "Symptoms",symptoms,"Department",unit,"Priority",priority)
                 : form(this,"Returning patient   /   "+c.reception.patient(existing).name(),
-                "Symptoms",symptoms,"Department",unit,"Priority",priority);
-        if (ok) execute(() -> {
+                "Symptoms",symptoms,"Department",unit,"Priority",priority)) if (execute(() -> {
             int pid = existing > 0 ? existing : unknown.isSelected() ? c.reception.createTemporary()
                     : c.reception.identifyOrCreate(name.getText(),cccd.getText(),
-                    LocalDate.parse(birth.getText().strip()),gender.getSelectedItem().toString(),
+                    readDate(birth),gender.getSelectedItem().toString(),
                     phone.getText(),address.getText(),c.time().toLocalDate());
             var visit = c.reception.register(pid,hospital,unit.getSelectedIndex()+1,
                     priority.getSelectedIndex()+1,symptoms.getText(),c.time());
@@ -595,7 +704,7 @@ final class Desktop extends JFrame {
                 search.setText("");
                 table.reveal(registered.patientId());
             }
-        });
+        })) return;
     }
     // Nhập số lượng và hạn dùng vào kho của viện đang mở, đồng thời ghi lịch sử nhập thuốc.
     private void stock() {
@@ -603,14 +712,14 @@ final class Desktop extends JFrame {
         for (int i = 1; i <= 30; i++) drug.addItem(c.resources.medicineName(i));
         var qty = new JTextField();
         var expiry = new JTextField(c.time().toLocalDate().plusYears(1).toString());
-        if (form(this,"Import medicine","Medicine",drug,"Quantity",qty,"Expiry (YYYY-MM-DD)",expiry))
-            execute(() -> {
-                LocalDate date = LocalDate.parse(expiry.getText().strip());
+        while (form(this,"Import medicine","Medicine",drug,"Quantity",qty,"Expiry (YYYY-MM-DD)",expiry))
+            if (execute(() -> {
+                int units = readQuantity(qty);
+                LocalDate date = readDate(expiry);
                 if (date.isBefore(c.time().toLocalDate())) throw new IllegalArgumentException("Expired medicine.");
-                int units = Integer.parseInt(qty.getText().strip());
                 c.resources.receive(hospital,drug.getSelectedIndex()+1,units,date);
                 c.reception.log(c.time(),hospital,0,"Imported "+drug.getSelectedItem()+" × "+units+" until "+date);
                 return "Inventory updated";
-            });
+            })) return;
     }
 }

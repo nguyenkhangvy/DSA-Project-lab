@@ -53,6 +53,7 @@ public final class NetworkPanel extends JPanel {
     private final JLabel moment = label("", 14, Font.PLAIN, MUTED);
     private final JLabel path = label("", 17, Font.BOLD, INK);
     private final JLabel distance = label("", 17, Font.BOLD, BLUE);
+    private final JLabel stops = label(" ", 13, Font.PLAIN, MUTED);
     private final JLabel rosterCount = label("", 13, Font.PLAIN, MUTED);
     private final JComboBox<String> department = new JComboBox<>(DEPARTMENT_NAMES);
     private final JComboBox<String> aidDepartment = new JComboBox<>();
@@ -76,6 +77,7 @@ public final class NetworkPanel extends JPanel {
 
         path.setName("path");
         distance.setName("distance");
+        stops.setName("stops");
         department.setName("department");
         aidDepartment.setName("aidDepartment");
         destination.setName("destination");
@@ -132,13 +134,14 @@ public final class NetworkPanel extends JPanel {
         JPanel result = clear(new BorderLayout(10, 0));
         result.add(path, BorderLayout.CENTER);
         result.add(distance, BorderLayout.EAST);
+        result.add(stops, BorderLayout.SOUTH);
         JPanel lookup = clear(new BorderLayout(0, 8));
         lookup.add(label("Route lookup", 15, Font.BOLD, INK), BorderLayout.NORTH);
         lookup.add(fields, BorderLayout.CENTER);
         lookup.add(result, BorderLayout.SOUTH);
         JPanel card = card();
         card.add(lookup, BorderLayout.NORTH);
-        card.add(scroll(donors, "donors", 120, 150, 70, 50, 70), BorderLayout.CENTER);
+        card.add(scroll(donors, "donors", 142, 150, 70, 50, 70), BorderLayout.CENTER);
         return card;
     }
 
@@ -173,9 +176,13 @@ public final class NetworkPanel extends JPanel {
         if (route != null) {
             path.setText(describe(route.path()));
             distance.setText(route.km() + " km");
+            // Dijkstra tối ưu số km, BFS tối ưu số con đường. Hiện cả hai để thấy khi nào chúng khác nhau.
+            NetworkService.Route few = service.fewestRoads(hospital, route.hospital());
+            stops.setText("Fewest roads (BFS): " + describe(few.path()) + "   " + few.km() + " km");
         } else {
             path.setText(target == 0 ? "No eligible donor" : "Already at this hospital");
             distance.setText("");
+            stops.setText(" ");
         }
 
         String[][] rows = new String[NetworkService.HOSPITALS - 1][];

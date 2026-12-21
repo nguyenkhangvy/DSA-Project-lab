@@ -38,7 +38,10 @@ public final class WaitingRoom {
 
         // Cảnh báo chỉ đổi cách hiển thị. Nhân viên mới quyết định có đổi mức hay không.
         public boolean warning(LocalDateTime now) {
-            return !now.isBefore(levelSince.plusMinutes(WARNING_MINUTES[priority]));
+            return !now.isBefore(warningAt());
+        }
+        public LocalDateTime warningAt() {
+            return levelSince.plusMinutes(WARNING_MINUTES[priority]);
         }
     }
 

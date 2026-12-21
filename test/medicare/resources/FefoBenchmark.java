@@ -10,22 +10,37 @@ import medicare.dsa.MinHeap;
  * java -cp build/bench medicare.resources.FefoBenchmark
  */
 public final class FefoBenchmark {
+    private static final int RUNS = 7;
+
     public static void main(String[] args) {
         int[] sizes = {1_000, 5_000, 20_000, 50_000};
+        System.out.println("lots,heapMedianMs,arrayScanMedianMs,runs");
         for (int round = 0; round < 2; round++) { // Vòng đầu làm nóng JVM, vòng sau mới ghi kết quả.
             for (int k : sizes) {
                 int[] expiries = synthetic(k);
-                long t0 = System.nanoTime();
-                long heapSum = heap(expiries);
-                long t1 = System.nanoTime();
-                long scanSum = scan(expiries);
-                long t2 = System.nanoTime();
-                if (heapSum != scanSum) throw new AssertionError("different FEFO order");
-                if (round == 1)
-                    System.out.printf("lots=%6d  heap=%8.2f ms  array-scan=%9.2f ms%n",
-                                      k, (t1 - t0) / 1e6, (t2 - t1) / 1e6);
+                int runs = round == 0 ? 1 : RUNS;
+                long[] heapTime = new long[runs];
+                long[] scanTime = new long[runs];
+                for (int r = 0; r < runs; r++) {
+                    long t0 = System.nanoTime();
+                    long heapSum = heap(expiries);
+                    long t1 = System.nanoTime();
+                    long scanSum = scan(expiries);
+                    scanTime[r] = System.nanoTime() - t1;
+                    heapTime[r] = t1 - t0;
+                    if (heapSum != scanSum) throw new AssertionError("different FEFO order");
+                }
+                if (round == 1) System.out.printf(java.util.Locale.ROOT, "%d,%.2f,%.2f,%d%n",
+                        k, median(heapTime) / 1e6, median(scanTime) / 1e6, runs);
             }
         }
+    }
+
+    /** Sắp xếp chèn đủ cho vài mẫu đo. */
+    private static double median(long[] a) {
+        for (int i = 1; i < a.length; i++)
+            for (int j = i; j > 0 && a[j] < a[j - 1]; j--) { long t = a[j]; a[j] = a[j - 1]; a[j - 1] = t; }
+        return a[a.length / 2];
     }
 
     /**

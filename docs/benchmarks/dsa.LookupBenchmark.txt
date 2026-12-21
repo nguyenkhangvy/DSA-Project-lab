@@ -1,0 +1,6 @@
+records,linearMedianNsPerLookup,hashMedianNsPerLookup,runs
+10,3.6,3.8,7
+100,46.0,6.2,7
+1000,247.3,6.4,7
+5000,2117.5,17.7,7
+20000,4863.1,25.8,7

@@ -1,5 +1,7 @@
 package medicare.network;
 
+import medicare.dsa.FifoQueue;
+
 /**
  * Đồ thị vô hướng có trọng số. Mỗi đỉnh là một bệnh viện, mỗi cạnh mang số km. Đỉnh đánh số từ 1 đến n.
  */
@@ -76,13 +78,38 @@ final class RoadGraph {
         return new Paths(distance, previous);
     }
 
+    /**
+     * BFS duyệt theo từng lớp nên tìm được đường qua ít con đường nhất, bất kể mỗi đường dài bao nhiêu.
+     * Dùng để đối chiếu với Dijkstra, không dùng để chọn nơi viện trợ. Thời gian O(V + E).
+     */
+    Paths fewestRoads(int source) {
+        check(source);
+        int[] distance = new int[size() + 1];
+        int[] previous = new int[size() + 1];
+        for (int v = 1; v <= size(); v++) distance[v] = UNREACHABLE;
+        distance[source] = 0;
+        FifoQueue<Integer> open = new FifoQueue<>();
+        open.add(source);
+        while (!open.isEmpty()) {
+            int at = open.poll();
+            for (Edge e = first[at]; e != null; e = e.next) {
+                // Lần gặp đầu tiên đã qua ít đường nhất. Lần sau không được thay, kể cả khi ngắn km hơn.
+                if (distance[e.to] != UNREACHABLE) continue;
+                distance[e.to] = Math.addExact(distance[at], e.km);
+                previous[e.to] = at;
+                open.add(e.to);
+            }
+        }
+        return new Paths(distance, previous);
+    }
+
     private void check(int vertex) {
         if (vertex < 1 || vertex > size()) {
             throw new IllegalArgumentException("Unknown vertex " + vertex);
         }
     }
 
-    /** Lưu khoảng cách ngắn nhất và đỉnh đi ngay trước mỗi đích khi xuất phát từ cùng một nguồn. */
+    /** Lưu số km của đường tìm được và đỉnh đi ngay trước mỗi đích khi xuất phát từ cùng một nguồn. */
     static final class Paths {
         private final int[] distance;
         private final int[] previous;

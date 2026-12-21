@@ -1,4 +1,5 @@
-lots=  1000  heap=    0.23 ms  array-scan=     1.87 ms
-lots=  5000  heap=    1.83 ms  array-scan=    16.31 ms
-lots= 20000  heap=    7.55 ms  array-scan=   122.49 ms
-lots= 50000  heap=   16.42 ms  array-scan=   788.92 ms
+lots,heapMedianMs,arrayScanMedianMs,runs
+1000,0.23,0.54,7
+5000,1.39,11.47,7
+20000,7.81,200.29,7
+50000,27.16,1077.11,7

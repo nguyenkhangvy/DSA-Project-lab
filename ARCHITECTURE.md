@@ -10,6 +10,7 @@ All paths relative to repo root. Java packages mirror src/. Tests mirror test/. 
 
 - medicare.dsa.MinHeap<T extends Comparable<T>> with public no-arg constructor, void add(T), T peek(), T poll(), int size(), boolean isEmpty(). Empty peek/poll return null. T get(int index) reads heap order for inspection or saving. No decrease-key on this class. Use immutable comparable entries. Reinsert after changing a key.
 - medicare.dsa.DynamicArray<T> with add(T), get(int), set(int,T), remove(int) returning T, size(). Agent 1 owns IndexedPriorityQueue and LongMap for patient scheduling.
+- medicare.dsa.MergeSort.sort(DynamicArray<T>, Order<T>) is stable. Activity history and the pharmacy table use it for display order only. Patient, doctor, expiry group and hospital choices still come from heaps, scans and Dijkstra. medicare.dsa.FifoQueue<T> holds free beds and the BFS frontier.
 - medicare.app owns the frame, reception, account context, handoffs and clock. App calls both modules with the same timestamp and invokes refresh on visible panels after a change. No System.currentTimeMillis or now() inside M2/M3 business logic.
 - medicare.store owns MySQL schema, credentials, JDBC driver, transactions, and persistence. To keep agent work independent, M2 and M3 implement writeTo(java.io.DataOutput out) and readFrom(java.io.DataInput in), both public void throws java.io.IOException, on their service classes. Write only mutable domain state using explicit primitives and UTF. No Java Object serialization. Rebuild heaps and derived indexes on load. Agent 1 wraps module checkpoints in one versioned MySQL transaction with reception and activity log. Each module tests round-trip. First version targets a single PC and small datasets. No JDBC code in other packages.
 
@@ -29,6 +30,7 @@ public void readFrom(DataInput in) throws IOException
 ~~~
 
 - eligible.length == 6, index 0 unused. nearest excludes source and uses Dijkstra with array min selection and linked adjacency lists. Null if none. assignLocal and borrow reserve immediately, null if unavailable. borrow only among matching donors with at least two idle. release distinguishes completed exam and no-show. Compute shifts from supplied time, including night rollover. Persist active assignments across midnight.
+- fewestRoads(source, target) runs BFS and is shown beside the Dijkstra route for comparison. It never chooses a donor.
 - Public NetworkPanel extends JPanel with constructor NetworkPanel(NetworkService service) and public void refresh(int hospital, LocalDateTime now). Read-only doctor roster, graph, route lookup, eligibility or path display. Decisions changing patient assignments come from Agent 1. Swing text in English.
 - Tests include route 1→2→3, no donor, busy shift crossing, borrow/return, round-trip. Record API readiness in docs/handoff/M2.md.
 
@@ -56,6 +58,7 @@ public void readFrom(DataInput in) throws IOException
 
 - IDs of diseases = (department-1)*5 + 1..5. Stay 0 means outpatient. At least one outpatient and one inpatient per department. Medicine IDs 1..30. Initially empty inventory, coordinator seeds stock once. stock counts only usable units. Transfer consumes source FEFO and preserves expiry. Transfer and dispense return false without any deductions if insufficient. Validate positive units.
 - admit for positive stays returns assigned bed 1..30 or 0 if queued. Do not admit twice. Queue order by priority, admission request time, sequence. removeWaiting is for confirmed inter-hospital transfer. advanceTo returns all newly discharged cases in chronological order, including cascades caused by automatic bed reuse. Repeating same time is safe. Never change actual clock.
+- Free beds wait in a FIFO queue per hospital, so the bed empty for longest is used first. Checkpoint format 2 stores that order. Format 1 still loads and starts from bed number order.
 - Public ResourcesPanel extends JPanel with constructor ResourcesPanel(ResourceService service) and public void refresh(int hospital, LocalDateTime now). Read-only bed occupancy, waiting and pharmacy inventory. Agent 1 owns mutation buttons including Import, Diagnose, Request aid and transfer. English labels.
 - Tests include expired units, partial groups, atomic shortage, transfer, 31st bed, jump and round-trip. Record API readiness in docs/handoff/M3.md.
 

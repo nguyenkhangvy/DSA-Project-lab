@@ -58,6 +58,11 @@ public final class Database implements AutoCloseable {
      * Cập nhật bản lưu và thêm nhật ký trong cùng giao dịch. Nếu một bước lỗi thì hủy toàn bộ thay đổi trong MySQL.
      */
     public void commit(byte[] snapshot, Reception reception) throws SQLException {
+        commit(snapshot,reception,false);
+    }
+
+    // Chỉ phiên khởi động đã xác nhận Reset demo mới thay toàn bộ nhật ký.
+    public void commit(byte[] snapshot, Reception reception, boolean reset) throws SQLException {
         // Lần đầu dùng INSERT. Các lần sau chỉ ghi nếu phiên bản trong MySQL vẫn trùng với phiên bản đã đọc.
         String query = revision == 0 ? "INSERT INTO app_checkpoint(payload,id,revision) VALUES (?,1,1)"
                 : "UPDATE app_checkpoint SET payload=?, revision=revision+1 WHERE id=1 AND revision=?";
@@ -67,8 +72,11 @@ public final class Database implements AutoCloseable {
             state.setBytes(1, snapshot);
             if (revision > 0) state.setLong(2, revision);
             if (state.executeUpdate() != 1) throw new SQLException("Another session saved changes. Reopen the application.");
-            // Không ghi lại lịch sử cũ. Mã sự kiện bằng chỉ số trong mảng cộng một.
-            for (int i = savedEvents; i < reception.eventCount(); i++) {
+            // Xóa sau khi kiểm tra phiên bản. DELETE nằm cùng giao dịch nên có thể hoàn tác nếu ghi mẫu lỗi.
+            if (reset && savedEvents>0) {
+                try (var clear=db.createStatement()) { clear.executeUpdate("DELETE FROM activity"); }
+            }
+            for (int i = reset ? 0 : savedEvents; i < reception.eventCount(); i++) {
                 var e = reception.event(i);
                 log.setInt(1, i + 1); log.setInt(2, e.hospital());
                 if (e.visitId() == 0) log.setNull(3, Types.INTEGER);

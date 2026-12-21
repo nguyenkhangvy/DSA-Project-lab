@@ -7,7 +7,8 @@ import medicare.dsa.MinHeap;
 /**
  * So sánh Dijkstra chọn đỉnh bằng quét mảng với cách dùng heap và bỏ qua các mục đã lỗi thời.
  * Chỉ đo thuật toán, loại thời gian tạo đồ thị, chuẩn bị dữ liệu, giao diện và cơ sở dữ liệu.
- * Hai cách dùng cùng danh sách kề để khác biệt chủ yếu nằm ở bước chọn đỉnh.
+ * Hai cách đầu dùng cùng danh sách kề để khác biệt chủ yếu nằm ở bước chọn đỉnh. Cách thứ ba quét mảng trên
+ * ma trận kề để thấy ảnh hưởng của cách lưu đồ thị. Ma trận cần (V+1)² số nguyên.
  */
 public final class RouteBenchmark {
     private static final int INFINITE = Integer.MAX_VALUE;
@@ -22,7 +23,7 @@ public final class RouteBenchmark {
     }
 
     public static void main(String[] args) {
-        System.out.println("density,V,E,arrayMedianMicros,heapMedianMicros,runs");
+        System.out.println("density,V,E,arrayMedianMicros,heapMedianMicros,matrixMedianMicros,runs");
         measure("warmup", 300, 1200, false);
         measure("warmup", 300, 20000, false);
         measure("hospitals", 5, 7, true);
@@ -49,6 +50,7 @@ public final class RouteBenchmark {
             to[i] = new int[degree[i]];
             km[i] = new int[degree[i]];
         }
+        int[][] matrix = new int[v + 1][v + 1]; // 0 nghĩa là không có đường nối trực tiếp.
         RoadGraph graph = new RoadGraph(v);
         for (int[] edge : edges) {
             graph.addRoad(edge[0], edge[1], edge[2]);
@@ -56,31 +58,38 @@ public final class RouteBenchmark {
                 int at = --degree[edge[side]];
                 to[edge[side]][at] = edge[1 - side];
                 km[edge[side]][at] = edge[2];
+                int known = matrix[edge[side]][edge[1 - side]];
+                if (known == 0 || edge[2] < known) matrix[edge[side]][edge[1 - side]] = edge[2];
             }
         }
         int[] expected = array(to, km);
         int[] byHeap = heap(to, km);
+        int[] byMatrix = matrix(matrix);
         RoadGraph.Paths production = graph.shortestPaths(1);
         for (int i = 1; i <= v; i++) {
             Check.equal(expected[i], byHeap[i], "Heap distance to " + i);
+            Check.equal(expected[i], byMatrix[i], "Matrix distance to " + i);
             Check.equal(expected[i], production.distanceTo(i), "RoadGraph distance to " + i);
         }
 
         int repeat = Math.max(1, 400_000 / (v * 10 + 2 * e));
         long[] arrayTime = new long[RUNS];
         long[] heapTime = new long[RUNS];
+        long[] matrixTime = new long[RUNS];
         for (int r = 0; r < RUNS; r++) {
             long start = System.nanoTime();
             for (int i = 0; i < repeat; i++) sink += array(to, km)[v];
             long middle = System.nanoTime();
             for (int i = 0; i < repeat; i++) sink += heap(to, km)[v];
             long end = System.nanoTime();
+            for (int i = 0; i < repeat; i++) sink += matrix(matrix)[v];
+            matrixTime[r] = (System.nanoTime() - end) / repeat;
             arrayTime[r] = (middle - start) / repeat;
             heapTime[r] = (end - middle) / repeat;
         }
         if (print) {
-            System.out.printf(Locale.ROOT, "%s,%d,%d,%.2f,%.2f,%d%n", density, v, e,
-                median(arrayTime) / 1000.0, median(heapTime) / 1000.0, RUNS);
+            System.out.printf(Locale.ROOT, "%s,%d,%d,%.2f,%.2f,%.2f,%d%n", density, v, e,
+                median(arrayTime) / 1000.0, median(heapTime) / 1000.0, median(matrixTime) / 1000.0, RUNS);
         }
     }
 
@@ -105,6 +114,24 @@ public final class RouteBenchmark {
             for (int i = 0; i < to[u].length; i++) {
                 int candidate = distance[u] + km[u][i];
                 if (candidate < distance[to[u][i]]) distance[to[u][i]] = candidate;
+            }
+        }
+    }
+
+    /** Mỗi đỉnh được chốt phải xem cả hàng V ô, kể cả ô trống, nên luôn O(V²). */
+    private static int[] matrix(int[][] km) {
+        int[] distance = fresh(km.length);
+        boolean[] settled = new boolean[km.length];
+        while (true) {
+            int u = 0;
+            for (int i = 1; i < km.length; i++) {
+                if (!settled[i] && distance[i] != INFINITE
+                        && (u == 0 || distance[i] < distance[u])) u = i;
+            }
+            if (u == 0) return distance;
+            settled[u] = true;
+            for (int i = 1; i < km.length; i++) {
+                if (km[u][i] != 0 && distance[u] + km[u][i] < distance[i]) distance[i] = distance[u] + km[u][i];
             }
         }
     }

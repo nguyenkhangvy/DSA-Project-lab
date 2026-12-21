@@ -80,6 +80,15 @@ public final class NetworkService {
         return best == 0 ? null : new Route(best, paths.distanceTo(best), paths.pathTo(best));
     }
 
+    /** Tuyến qua ít con đường nhất theo BFS, chỉ để so sánh trên bản đồ. Có thể dài hơn tuyến Dijkstra. */
+    public Route fewestRoads(int source, int target) {
+        checkHospital(source);
+        checkHospital(target);
+        RoadGraph.Paths paths = roads.fewestRoads(source);
+        return source == target || !paths.reachable(target) ? null
+            : new Route(target, paths.distanceTo(target), paths.pathTo(target));
+    }
+
     /** Chọn và đánh dấu bận cho một bác sĩ tại chỗ theo quy tắc phân công. Trả null nếu không ai rảnh. */
     public Assignment assignLocal(int hospital, int department, LocalDateTime now) {
         checkTeam(hospital, department, now);

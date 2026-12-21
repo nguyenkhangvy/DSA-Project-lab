@@ -13,6 +13,7 @@ public final class RoutingTest {
         allPairDistancesMatchHandCalculation();
         unreachableVertexHasNoPath();
         badInputsAreRejected();
+        fewestRoadsMayBeLonger();
     }
 
     private static boolean[] mask(int... hospitals) {
@@ -79,6 +80,29 @@ public final class RoutingTest {
         Check.that(paths.reachable(2), "Vertex 2 is connected");
         Check.that(!paths.reachable(3), "Vertex 3 is isolated");
         Check.equal(null, paths.pathTo(3), "Isolated vertex path");
+    }
+
+    private static void fewestRoadsMayBeLonger() {
+        // BFS đi thẳng H01 → H03 vì chỉ qua một con đường, dù dài 9 km thay vì 7 km.
+        NetworkService.Route direct = SERVICE.fewestRoads(1, 3);
+        Check.equal(9, direct.km(), "BFS distance");
+        Check.equal(2, direct.path().length, "BFS uses one road");
+        Check.equal(null, SERVICE.fewestRoads(2, 2), "No route to itself");
+        for (int from = 1; from <= 5; from++) {
+            for (int to = 1; to <= 5; to++) {
+                if (from == to) continue;
+                NetworkService.Route few = SERVICE.fewestRoads(from, to);
+                NetworkService.Route shortest = SERVICE.nearest(from, mask(to));
+                Check.that(few.path().length <= shortest.path().length, "BFS uses fewer roads " + from + "-" + to);
+                Check.that(few.km() >= shortest.km(), "Dijkstra is never longer " + from + "-" + to);
+                Check.equal(from, few.path()[0], "BFS start");
+                Check.equal(to, few.path()[few.path().length - 1], "BFS end");
+            }
+        }
+        RoadGraph graph = new RoadGraph(3);
+        graph.addRoad(1, 2, 5);
+        Check.that(!graph.fewestRoads(1).reachable(3), "BFS leaves an isolated vertex unreachable");
+        Check.rejects(() -> SERVICE.fewestRoads(0, 1), "BFS hospital 0");
     }
 
     private static void badInputsAreRejected() {

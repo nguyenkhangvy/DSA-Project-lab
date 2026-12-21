@@ -23,7 +23,8 @@ public final class ClinicClock {
 
     // Không cho quay ngược qua sự kiện đã xử lý vì giường và thuốc có thể đã được cấp lại.
     public void set(LocalDateTime value, boolean pause, LocalDateTime floor) {
-        if (value.isBefore(floor)) throw new IllegalArgumentException("Cannot go before the latest saved event: " + floor);
+        if (value.isBefore(floor)) throw new IllegalArgumentException("The clock cannot go before "
+                + floor.toLocalDate() + " " + floor.toLocalTime().withNano(0) + ", the latest processed time.");
         if (value.getYear() > 9900) throw new IllegalArgumentException("Date out of range.");
         anchor = value;
         real = realTime();

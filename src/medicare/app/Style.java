@@ -69,7 +69,8 @@ final class Style {
             names.add(label((String)pairs[i],14,INK,true));
             Component c = (Component)pairs[i+1];
             c.setFont(font(14,false));
-            c.setPreferredSize(new Dimension(Math.max(250,c.getPreferredSize().width),31));
+            // Giữ hộp thoại trong màn hình. Ô nhập dài tự cuộn theo con trỏ.
+            c.setPreferredSize(new Dimension(Math.min(460,Math.max(250,c.getPreferredSize().width)),31));
             values.add(c);
         }
         p.add(names,BorderLayout.WEST); p.add(values);
@@ -106,7 +107,14 @@ final class Style {
         for (Component child : parent.getComponents())
             if (child instanceof Container nested) inventory(nested);
     }
+    /** Chỉ hiện câu do chương trình viết. Lỗi của MySQL và Java được đổi thành lời mà nhân viên hiểu được. */
     static void error(Component owner, Exception e) {
-        JOptionPane.showMessageDialog(owner,e.getMessage(),"MediCare",JOptionPane.WARNING_MESSAGE);
+        String text = e.getMessage();
+        if (e instanceof java.sql.SQLException sql && sql.getSQLState()!=null)
+            text = "The database is not responding. Nothing was changed.\nClose the app, run Start.bat and try again.";
+        else if (text==null || e instanceof java.io.IOException || !(e instanceof IllegalArgumentException
+                || e instanceof IllegalStateException || e instanceof java.sql.SQLException))
+            text = "This action could not be completed. Nothing was changed.";
+        JOptionPane.showMessageDialog(owner,text,"MediCare",JOptionPane.WARNING_MESSAGE);
     }
 }

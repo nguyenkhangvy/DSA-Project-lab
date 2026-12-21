@@ -74,6 +74,8 @@ final class VisitTable extends JTable {
             }
         });
         setDefaultRenderer(Object.class,new DefaultTableCellRenderer() {
+            // Luôn vẽ đúng chữ đã nhập, kể cả hồ sơ cũ có tên bắt đầu bằng <html>.
+            { putClientProperty("html.disable",Boolean.TRUE); }
             public Component getTableCellRendererComponent(JTable t,Object o,boolean s,boolean f,int r,int c) {
                 JLabel l = (JLabel)super.getTableCellRendererComponent(t,o,s,false,r,c);
                 String text = String.valueOf(o);

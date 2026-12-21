@@ -133,6 +133,8 @@ public final class Reception {
         return id;
     }
 
+    public boolean hasActiveVisit(int patientId) { return active.get(patientId)!=null; }
+
     public Patient byCccd(String text) {
         String value = text.strip();
         return value.matches("[0-9]{12}") ? citizens.get(Long.parseLong(value)) : null;
@@ -144,7 +146,11 @@ public final class Reception {
      */
     public void merge(int source, int target, int hospital, LocalDateTime now) {
         Patient from = patient(source), to = patient(target);
-        require(from.temporary() && !to.temporary(),"Select a temporary record and a known patient.");
+        // Có thể đã biết tên và ngày sinh trước khi tìm thấy CCCD. Chỉ cho gộp hồ sơ
+        // chưa có số khi cả hai thông tin đã lưu đều khớp với người có CCCD.
+        boolean lateId=!from.temporary() && from.cccd.isEmpty() && !to.cccd.isEmpty()
+                && from.name.equalsIgnoreCase(to.name) && from.birth.equals(to.birth);
+        require(!to.temporary() && (from.temporary() || lateId),"Check the CCCD, full name and birth date.");
         // Nếu cả hai bên đều đang có lượt chưa kết thúc, gộp ngay sẽ phá quy tắc một người chỉ có một lượt đang mở.
         Visit current = active.get(source);
         require(current == null || active.get(target)==null,
@@ -165,7 +171,7 @@ public final class Reception {
         // Để trống ô của hồ sơ tạm. Xóa hẳn phần tử sẽ làm lệch chỉ số của các bệnh nhân phía sau.
         people.set(source-1,null);
         retired++;
-        log(now,hospital,last,"Merged temporary P"+source+" into P"+target);
+        log(now,hospital,last,"Merged "+(from.temporary() ? "temporary " : "")+"P"+source+" into P"+target);
     }
 
     /** Kiểm tra dữ liệu mới trước khi gỡ CCCD cũ. Nếu nhập sai, hồ sơ cũ vẫn tra cứu được. */
@@ -182,8 +188,15 @@ public final class Reception {
                               String phone, String address, LocalDate today) {
         name = name.strip();
         cccd = cccd.strip();
+        phone = phone.strip();
+        address = address.strip();
         require(!name.isEmpty() && name.length() <= 120, "Enter a name (up to 120 characters).");
-        require(birth != null && !birth.isAfter(today), "Check the date of birth.");
+        // Swing hiểu chữ bắt đầu bằng <html> là mã trang web, vì vậy không nhận dấu < và > trong tên.
+        require(name.indexOf('<') < 0 && name.indexOf('>') < 0, "Remove < and > from the name.");
+        require(birth != null && !birth.isAfter(today) && birth.isAfter(today.minusYears(130)),
+                "Check the date of birth.");
+        require(phone.matches("[0-9+() .-]{0,20}"), "Use digits, spaces and + ( ) . - for the phone (up to 20 characters).");
+        require(address.length() <= 255, "Use at most 255 characters for the address.");
         require(cccd.isEmpty() || cccd.matches("[0-9]{12}"), "CCCD must be blank or 12 digits.");
         if (!cccd.isEmpty()) {
             Patient existing = citizens.get(Long.parseLong(cccd));
@@ -238,6 +251,9 @@ public final class Reception {
     /** Đồng bộ mức ưu tiên trên phiếu trong heap với mức được lưu trong lượt khám. */
     public void change(Visit v, int priority, LocalDateTime now) {
         requireLive(v);
+        // Chặn trước khi sửa phiếu để giữ nguyên thứ tự chờ nếu chưa xác định danh tính.
+        require(!patient(v.patientId).temporary() || priority==1 || priority==2,
+                "Unidentified patients require Critical or Emergency priority.");
         room(v).changeLevel(v.id, priority, now, ++sequence);
         if (v.priority != priority) {
             note(v, now, "Priority " + v.priority + " → " + priority);

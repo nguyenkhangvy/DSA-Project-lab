@@ -8,11 +8,15 @@ public final class Session {
     private final Database db;
     /** Chỉ tạo dữ liệu mẫu khi chưa có bản lưu. Test có thể truyền db bằng null để chạy trong bộ nhớ. */
     public Session(Database db) throws Exception {
+        this(db,false);
+    }
+    // Khởi tạo lại cả năm viện cùng lúc để giường, bác sĩ và thuốc không còn liên kết tới lượt cũ.
+    Session(Database db, boolean reset) throws Exception {
         this.db = db;
         byte[] state = db == null ? null : db.load();
-        if (state == null) {
+        if (state == null || reset) {
             clinic.seed();
-            save();
+            if (db!=null) db.commit(clinic.snapshot(),clinic.reception,reset);
         } else clinic.restore(state);
     }
     // Mỗi lệnh trả về thông báo cho nhân viên. Chuỗi rỗng nghĩa là không cần bật hộp thoại.

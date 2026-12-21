@@ -34,7 +34,7 @@ Call Next selects the on-duty, idle doctor of that department with fewest comple
 
 ## Implementation defaults awaiting any later correction
 
-Use local calendar dates, expiry usable through the printed date. Forbid moving behind committed events. New admission events at the same instant use bed ID order. Inter-hospital waiting transfers retain current level time. For a referral close the prior examination segment and retain its history. A no-show returns with a new sequence. A transfer and a completed consultation must never leave a doctor busy by accident.
+Use local calendar dates, expiry usable through the printed date. Forbid moving behind committed events. Discharges at the same instant are processed in bed ID order. A freed bed joins the end of a FIFO queue and the bed empty for longest is assigned first. Inter-hospital waiting transfers retain current level time. For a referral close the prior examination segment and retain its history. A no-show returns with a new sequence. A transfer and a completed consultation must never leave a doctor busy by accident.
 
 ## Demo acceptance
 

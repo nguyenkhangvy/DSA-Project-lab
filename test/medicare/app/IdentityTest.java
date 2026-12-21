@@ -18,6 +18,14 @@ public class IdentityTest {
         int temp=r.createTemporary();
         reject(() -> r.register(temp,1,1,5,"",t));
         var v=r.register(temp,1,1,1,"",t);
+        var ticket=r.room(1,1).find(v.id);
+        for (int level=3;level<=5;level++) {
+            int invalid=level;
+            reject(() -> r.change(v,invalid,t));
+            assert v.priority()==1 && ticket.equals(r.room(1,1).find(v.id));
+        }
+        r.change(v,2,t);
+        assert v.priority()==2;
         int known=r.create("Demo","000000000001",t.toLocalDate(),"Female","","",t.toLocalDate());
         var old=r.register(known,2,3,2,"",t);
         reject(() -> r.merge(temp,known,1,t));

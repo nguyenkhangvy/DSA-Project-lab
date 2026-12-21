@@ -8,11 +8,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 
 import medicare.dsa.DynamicArray;
+import medicare.dsa.FifoQueue;
+import medicare.dsa.LongMap;
 import medicare.dsa.MinHeap;
 
 /**
  * Quản lý kho thuốc và giường của từng bệnh viện. Mỗi loại thuốc có một min-heap theo hạn dùng.
- * Giường trống được cấp theo số nhỏ nhất. Hàng chờ và lịch xuất viện dùng hai heap có tiêu chí khác nhau.
+ * Giường trống nằm trong hàng FIFO nên giường trống lâu nhất được cấp trước. Hàng chờ và lịch xuất viện dùng hai heap có tiêu chí khác nhau.
  * Lớp gọi cung cấp giờ mô phỏng. Lớp này chỉ xử lý dữ liệu trong bộ nhớ.
  */
 public final class ResourceService {
@@ -21,7 +23,9 @@ public final class ResourceService {
     public static final int DISEASES_PER_DEPARTMENT = 5;
     public static final int MEDICINES = 30;
     public static final int BEDS = 30;
-    private static final int FORMAT = 0x4D330001;
+    /** Bản 1 chưa lưu thứ tự giường trống. Vẫn đọc được để không làm mất dữ liệu demo đã có. */
+    private static final int FORMAT_1 = 0x4D330001;
+    private static final int FORMAT = 0x4D330002;
     /** Giới hạn số ngày nằm viện để phép cộng ngày không vượt phạm vi LocalDateTime. */
     public static final int MAX_STAY_DAYS = 36_500;
 
@@ -44,6 +48,18 @@ public final class ResourceService {
         "Ostecal", "Flexamid", "Arthrolen", "Myorelax", "Fracturin",
         "Salinex", "Vitacor", "Analgex", "Immunel", "Restoril-S"
     };
+
+    /**
+     * Danh mục tra tên theo mã thuốc bằng bảng băm. Mã hiện liên tục từ 1 đến 30 nên mảng cũng đủ, nhưng
+     * bảng băm cho phép dùng mã thưa sau này mà không cần cấp phát theo mã lớn nhất.
+     */
+    private static final LongMap<String> MEDICINE_BY_ID = indexMedicines();
+
+    private static LongMap<String> indexMedicines() {
+        LongMap<String> index = new LongMap<>();
+        for (int i = 0; i < MEDICINE_NAMES.length; i++) index.put(i + 1, MEDICINE_NAMES[i]);
+        return index;
+    }
 
     private static final Disease[] CATALOG = buildCatalog();
 
@@ -139,7 +155,9 @@ public final class ResourceService {
 
     // Mỗi viện có một khu giường dùng chung giữa các khoa. Cùng số giường ở hai viện là hai chỗ khác nhau.
     private static final class Ward {
+        // occupant trả lời giường này của ai. free chứa đúng các giường có occupant bằng 0.
         final int[] occupant = new int[BEDS + 1];
+        final FifoQueue<Integer> free = new FifoQueue<>();
         final LocalDateTime[] admittedAt = new LocalDateTime[BEDS + 1];
         final LocalDateTime[] dueAt = new LocalDateTime[BEDS + 1];
         MinHeap<WaitEntry> waiting = new MinHeap<>();
@@ -162,7 +180,10 @@ public final class ResourceService {
         shelves = new Shelf[HOSPITALS * MEDICINES];
         for (int i = 0; i < shelves.length; i++) shelves[i] = new Shelf();
         wards = new Ward[HOSPITALS + 1];
-        for (int h = 1; h <= HOSPITALS; h++) wards[h] = new Ward();
+        for (int h = 1; h <= HOSPITALS; h++) {
+            wards[h] = new Ward();
+            for (int b = 1; b <= BEDS; b++) wards[h].free.add(b);
+        }
         events = new MinHeap<>();
         pendingDischarges = new DynamicArray<>();
         pendingAllocations = new DynamicArray<>();
@@ -177,7 +198,7 @@ public final class ResourceService {
     }
 
     private static void checkMedicine(int m) {
-        if (m < 1 || m > MEDICINES) throw new IllegalArgumentException("Unknown medicine " + m);
+        if (MEDICINE_BY_ID.get(m) == null) throw new IllegalArgumentException("Unknown medicine " + m);
     }
 
     private static void checkBed(int b) {
@@ -225,7 +246,7 @@ public final class ResourceService {
 
     public String medicineName(int medicineId) {
         checkMedicine(medicineId);
-        return MEDICINE_NAMES[medicineId - 1];
+        return MEDICINE_BY_ID.get(medicineId);
     }
 
     /**
@@ -367,9 +388,7 @@ public final class ResourceService {
 
     public int freeBeds(int hospital) {
         checkHospital(hospital);
-        int free = 0;
-        for (int b = 1; b <= BEDS; b++) if (wards[hospital].occupant[b] == 0) free++;
-        return free;
+        return wards[hospital].free.size();
     }
 
     /**
@@ -393,8 +412,8 @@ public final class ResourceService {
             return bed;
         }
         Ward w = wards[hospital];
-        int bed = lowestFreeBed(w);
-        if (bed != 0) {
+        if (!w.free.isEmpty()) {
+            int bed = w.free.poll();
             place(hospital, bed, visitId, days, now);
             return bed;
         }
@@ -455,6 +474,8 @@ public final class ResourceService {
             w.occupant[e.bed] = 0;
             w.admittedAt[e.bed] = null;
             w.dueAt[e.bed] = null;
+            // Giường vừa trả đứng cuối hàng. Các giường trống lâu hơn sẽ được dùng trước.
+            w.free.add(e.bed);
             pendingDischarges.add(new Discharge(e.visitId, e.hospital, e.bed, e.at));
             // Cấp lại giường đúng lúc nó trống. Nếu nhảy từ ngày 1 đến ngày 10, người nhận giường ngày
             // 2 có thể đã ra viện ngày 4.
@@ -465,9 +486,8 @@ public final class ResourceService {
 
     private void fillFromQueue(int hospital, LocalDateTime at) {
         Ward w = wards[hospital];
-        while (!w.waiting.isEmpty()) {
-            int bed = lowestFreeBed(w);
-            if (bed == 0) return;
+        while (!w.waiting.isEmpty() && !w.free.isEmpty()) {
+            int bed = w.free.poll();
             WaitEntry next = w.waiting.poll();
             place(hospital, bed, next.visitId, next.days, at);
             pendingAllocations.add(new Allocation(next.visitId, hospital, bed, at));
@@ -485,11 +505,6 @@ public final class ResourceService {
     }
 
     // Duyệt từ giường 1 tới 30. Gặp ô trống đầu tiên là có ngay số giường nhỏ nhất còn dùng được.
-    private static int lowestFreeBed(Ward w) {
-        for (int b = 1; b <= BEDS; b++) if (w.occupant[b] == 0) return b;
-        return 0;
-    }
-
     private int findBed(int hospital, int visitId) {
         for (int b = 1; b <= BEDS; b++) if (wards[hospital].occupant[b] == visitId) return b;
         return 0;
@@ -599,6 +614,12 @@ public final class ResourceService {
             out.writeInt(a.bed());
             out.writeUTF(a.at().toString());
         }
+        // Lưu thứ tự giường trống để sau khi mở lại hoặc hoàn tác, người kế tiếp vẫn nhận đúng giường đó.
+        for (int h = 1; h <= HOSPITALS; h++) {
+            DynamicArray<Integer> free = wards[h].free.toArray();
+            out.writeInt(free.size());
+            for (int i = 0; i < free.size(); i++) out.writeInt(free.get(i));
+        }
     }
 
     /** Đọc vào đối tượng tạm để lỗi giữa chừng không làm hỏng dữ liệu đang dùng. */
@@ -651,7 +672,8 @@ public final class ResourceService {
 
     // Dựng lại từng kệ, giường, hàng chờ và sự kiện. Kiểm tra số lượng và phạm vi trước khi sử dụng.
     private void load(DataInput in) throws IOException {
-        if (in.readInt() != FORMAT) throw new IOException("Unknown resources checkpoint format");
+        int format = in.readInt();
+        if (format != FORMAT && format != FORMAT_1) throw new IOException("Unknown resources checkpoint format");
         for (int i = 0; i < shelves.length; i++) {
             Shelf s = shelves[i];
             int counter = in.readInt();
@@ -703,6 +725,27 @@ public final class ResourceService {
             int h = range(in.readInt(), 1, HOSPITALS);
             int b = range(in.readInt(), 1, BEDS);
             pendingAllocations.add(new Allocation(visit, h, b, time(in)));
+        }
+        for (int h = 1; h <= HOSPITALS; h++) loadFreeBeds(in, wards[h], format == FORMAT_1);
+    }
+
+    // Bản cũ xếp giường trống theo số tăng dần. Bản mới phải liệt kê mỗi giường trống đúng một lần.
+    private static void loadFreeBeds(DataInput in, Ward w, boolean old) throws IOException {
+        while (!w.free.isEmpty()) w.free.poll();
+        int empty = 0;
+        for (int b = 1; b <= BEDS; b++) {
+            if (w.occupant[b] != 0) continue;
+            empty++;
+            if (old) w.free.add(b);
+        }
+        if (old) return;
+        if (count(in, BEDS) != empty) throw new IOException("Corrupt resources checkpoint: free beds");
+        boolean[] seen = new boolean[BEDS + 1];
+        for (int i = 0; i < empty; i++) {
+            int b = range(in.readInt(), 1, BEDS);
+            if (seen[b] || w.occupant[b] != 0) throw new IOException("Corrupt resources checkpoint: free bed " + b);
+            seen[b] = true;
+            w.free.add(b);
         }
     }
 }

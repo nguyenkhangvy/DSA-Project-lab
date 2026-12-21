@@ -54,7 +54,8 @@ public final class DemoCheck {
     private static String birth="2000-06-02", quantity="7";
     private static boolean cancelForm, unidentified;
     private static Throwable modalFailure;
-    private static String editMode="";
+    private static String editMode="", sentForm="";
+    private static boolean rejected;
     private static void capture(java.awt.Container view,String file) throws java.io.IOException {
         view.validate();
         var img=new BufferedImage(view.getWidth(),view.getHeight(),BufferedImage.TYPE_INT_RGB);
@@ -67,6 +68,19 @@ public final class DemoCheck {
         var pane=find(d,javax.swing.JOptionPane.class,0);
         if (pane==null) return;
         String name=d.getTitle();
+        // Biểu mẫu bị từ chối phải mở lại với dữ liệu cũ. Người dùng thử nghiệm bấm Cancel ở lần mở lại.
+        if (name.equals("MediCare")) rejected=pane.getMessageType()==javax.swing.JOptionPane.WARNING_MESSAGE;
+        else {
+            boolean again=rejected && name.equals(sentForm);
+            rejected=false;
+            sentForm=name;
+            if (again) {
+                if (name.equals("Import medicine")) assert find(d,javax.swing.JTextField.class,0).getText().equals(quantity);
+                if (editMode.equals("invalid")) assert find(d,javax.swing.JTextField.class,0).getText().equals("Invalid edit");
+                sentForm="";
+                pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return;
+            }
+        }
         if (name.startsWith("Edit patient") && name.contains("V")) {
             var fullName=find(d,javax.swing.JTextField.class,0);
             var symptoms=find(d,javax.swing.JTextField.class,5);
@@ -74,6 +88,7 @@ public final class DemoCheck {
             var priority=find(d,javax.swing.JComboBox.class,2);
             switch (editMode) {
                 case "profile" -> {
+                    assert !find(d,javax.swing.JCheckBox.class,0).isEnabled();
                     assert name.endsWith("V6") && symptoms.getText().equals("Đau đầu, chóng mặt");
                     capture(d.getContentPane(),"queue-patient");
                     fullName.setText("Corrected name");
@@ -89,6 +104,16 @@ public final class DemoCheck {
                 }
                 case "temporary" -> {
                     assert name.endsWith("V8") && fullName.getText().isEmpty();
+                    var identity=find(d,javax.swing.JCheckBox.class,0);
+                    assert identity.isSelected() && !fullName.isEnabled() && symptoms.isEnabled();
+                    assert priority.getItemCount()==2 && priority.getSelectedIndex()==1;
+                    capture(d.getContentPane(),"edit-unidentified");
+                    identity.doClick(0);
+                    assert fullName.isEnabled() && priority.getItemCount()==5;
+                    find(d,javax.swing.JTextField.class,2).setText("000000000004");
+                    priority.setSelectedIndex(0);
+                    identity.doClick(0);
+                    assert priority.getItemCount()==2 && priority.getSelectedIndex()==0;
                     symptoms.setText("Temporary note");
                 }
                 case "move","invalid" -> {
@@ -120,8 +145,18 @@ public final class DemoCheck {
             assert find(d,javax.swing.JComboBox.class,2).getItemCount()==2;
             capture(d.getContentPane(),"unidentified");
         } else if (unidentified && name.startsWith("Edit patient")) {
+            var identity=find(d,javax.swing.JCheckBox.class,0);
+            assert identity.isSelected() && !find(d,javax.swing.JTextField.class,2).isEnabled();
+            identity.doClick(0);
+            assert find(d,javax.swing.JTextField.class,2).isEnabled();
             find(d,javax.swing.JTextField.class,2).setText("000000000004");
         } else if (name.equals("New patient")) {
+            // Sau khi nhập sai ngày, biểu mẫu phải mở lại đủ dữ liệu để sửa hoặc hủy.
+            if (birth.equals("2001-02-29") && !find(d,javax.swing.JTextField.class,0).getText().isEmpty()) {
+                assert find(d,javax.swing.JTextField.class,1).getText().equals(birth);
+                assert find(d,javax.swing.JTextField.class,5).getText().equals("Đau đầu, chóng mặt");
+                pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return;
+            }
             var gender=find(d,javax.swing.JComboBox.class,0);
             assert gender.getItemCount()==3 && "Unknown".equals(gender.getSelectedItem());
             find(d,javax.swing.JTextField.class,0).setText("Demo check");
@@ -293,6 +328,7 @@ public final class DemoCheck {
             assert find(frame,VisitTable.class,0).selectedId()==7;
             click(frame,"Patient queue"); select(frame,8);
             editMode="temporary"; click(frame,"Edit Patient");
+            assert c.owned(1,8).priority()==1;
             assert c.owned(1,8).symptoms().equals("Temporary note") && c.reception.patient(7).temporary();
             click(frame,"Patient records");
             selectRow(frame,"P7");

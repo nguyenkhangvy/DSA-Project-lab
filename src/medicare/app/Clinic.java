@@ -45,7 +45,7 @@ public final class Clinic {
 
     /** Xử lý thời gian đã trôi qua kể cả khi người dùng nhảy nhiều ngày bằng Edit time. */
     public void advance(LocalDateTime t) {
-        require(!t.isBefore(now),"Cannot go before " + now);
+        require(!t.isBefore(now),"The clock cannot go before " + now.toLocalDate() + " " + now.toLocalTime().withNano(0) + ".");
         var exits = resources.advanceTo(t);
         var entries = resources.takeAllocations();
         int j = 0;
