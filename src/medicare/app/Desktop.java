@@ -138,6 +138,9 @@ final class Desktop extends JFrame {
     }
 
     private void execute(Session.Command task) {
+        execute(task, () -> {});
+    }
+    private void execute(Session.Command task, Runnable afterRefresh) {
         busy = true;
         try {
             String message = session.apply(() -> {
@@ -146,6 +149,7 @@ final class Desktop extends JFrame {
             });
             updateSchedule();
             refresh();
+            afterRefresh.run();
             if (!message.isEmpty()) JOptionPane.showMessageDialog(this,message,"MediCare",JOptionPane.PLAIN_MESSAGE);
         } catch (Exception e) { refresh(); error(this,e); }
         finally { busy = false; }
@@ -486,6 +490,17 @@ final class Desktop extends JFrame {
             var visit = c.reception.register(pid,hospital,unit.getSelectedIndex()+1,
                     priority.getSelectedIndex()+1,symptoms.getText(),c.time());
             return "Registered P"+pid+"   /   V"+visit.id+" in "+unit.getSelectedItem();
+        }, () -> {
+            // Registration appends exactly one visit. Only change selection after the save succeeds.
+            Visit registered = c.reception.visit(c.reception.visitCount());
+            search.setText("");
+            if (tab == 0) {
+                department.setSelectedIndex(registered.department()-1);
+                level.setSelectedIndex(0);
+                table.reveal(registered.id);
+            } else {
+                table.reveal(registered.patientId());
+            }
         });
     }
     private void stock() {

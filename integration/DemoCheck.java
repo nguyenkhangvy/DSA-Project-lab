@@ -51,6 +51,7 @@ public final class DemoCheck {
     private static String birth="2000-06-02", quantity="7";
     private static boolean cancelForm, unidentified;
     private static Throwable modalFailure;
+    private static String details;
     private static void capture(java.awt.Container view,String file) throws java.io.IOException {
         view.validate();
         var img=new BufferedImage(view.getWidth(),view.getHeight(),BufferedImage.TYPE_INT_RGB);
@@ -62,7 +63,9 @@ public final class DemoCheck {
         var pane=find(d,javax.swing.JOptionPane.class,0);
         if (pane==null) return;
         String name=d.getTitle();
-        if (name.equals("Confirm merge")) {
+        if (name.startsWith("Visit V")) {
+            details=name+" "+find(d,javax.swing.JTextArea.class,0).getText();
+        } else if (name.equals("Confirm merge")) {
             capture(d.getContentPane(),"confirm-merge");
             pane.setValue(cancelForm ? "Cancel" : "Merge"); d.dispose(); return;
         } else if (name.startsWith("Merge records")) {
@@ -79,6 +82,7 @@ public final class DemoCheck {
             assert gender.getItemCount()==3 && "Unknown".equals(gender.getSelectedItem());
             find(d,javax.swing.JTextField.class,0).setText("Demo check");
             find(d,javax.swing.JTextField.class,1).setText(birth);
+            find(d,javax.swing.JTextField.class,5).setText("Đau đầu, chóng mặt");
             if (cancelForm) { pane.setValue(javax.swing.JOptionPane.CANCEL_OPTION); d.dispose(); return; }
         } else if (name.startsWith("Edit patient")) {
             var gender=find(d,javax.swing.JComboBox.class,0);
@@ -147,9 +151,13 @@ public final class DemoCheck {
             click(frame,"Examinations"); select(frame,3);
             diagnosis=2; click(frame,"Complete exam");
             assert c.resources.freeBeds(1)==29;
-            click(frame,"Patient queue"); click(frame,"+  Register");
+            click(frame,"Patient queue"); search.setText("P1"); select(frame,1); click(frame,"+  Register");
             assert c.reception.visitCount()==6;
-            select(frame,6); click(frame,"Update");
+            assert c.owned(1,6).symptoms.equals("Đau đầu, chóng mặt");
+            click(frame,"Details");
+            assert details!=null && details.startsWith("Visit V6 ") && details.contains("Symptoms: Đau đầu, chóng mặt") : details;
+            System.out.println("PASS Details shows newly registered symptoms despite previous selection");
+            click(frame,"Update");
             assert c.reception.room(1,1).next().id()==6;
             click(frame,"Call next"); click(frame,"Examinations");
             select(frame,6); click(frame,"Refer to department");
@@ -180,6 +188,7 @@ public final class DemoCheck {
             click(frame,"Patient records");
             selectRow(frame,"P4"); click(frame,"Register returning patient");
             assert c.owned(1,7).patientId()==4;
+            assert find(frame,VisitTable.class,0).selectedId()==4;
             cancelForm=true;
             selectRow(frame,"P4"); click(frame,"Edit patient");
             assert c.reception.patient(4).name().equals("Dung Tran");
@@ -201,6 +210,7 @@ public final class DemoCheck {
             unidentified=true;
             click(frame,"Patient records"); click(frame,"+  Register");
             assert c.reception.patient(7).temporary() && c.owned(1,8).priority()==2;
+            assert find(frame,VisitTable.class,0).selectedId()==7;
             selectRow(frame,"P7");
             capture(frame.getContentPane(),"patient-merge");
             cancelForm=true;

@@ -96,6 +96,15 @@ final class VisitTable extends JTable {
         int i = getSelectedRow();
         return i < 0 || i >= model.rows.size() ? -1 : model.rows.get(i).id();
     }
+    void reveal(int id) {
+        clearSelection();
+        for (int i=0; i<model.rows.size(); i++) {
+            if (model.rows.get(i).id()!=id) continue;
+            setRowSelectionInterval(i,i);
+            scrollRectToVisible(getCellRect(i,0,true));
+            return;
+        }
+    }
     void begin(String... headers) {
         selected = selectedId();
         model.headers = headers;
